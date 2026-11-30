@@ -49,8 +49,11 @@
         timeout: "{{ azure_ssh_timeout }}"
         sleep: 5
 
+# The reports are judged after the gate, so the gate runs whichever report failed.
 - name: Check the smoke test VM as the QEMU test checks its VM
   ansible.builtin.import_playbook: verify.yml
+  vars:
+    verify_judge_reports: false
 
 - name: Gate the smoke test's audit
   hosts: localhost
@@ -61,3 +64,10 @@
     - name: Gate the audit on the exception registry
       ansible.builtin.include_tasks: azure-run/gate.yml
       when: azure_stage == 'smoke'
+
+- name: Judge the smoke test's reports
+  hosts: test_vms
+  gather_facts: false
+  tasks:
+    - name: Check every report passed
+      ansible.builtin.include_tasks: verify/judge.yml

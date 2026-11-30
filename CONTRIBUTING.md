@@ -95,7 +95,7 @@ When Renovate bumps a tool, the Pins workflow ([`pins.yml`](./.github/workflows/
 
 1. Create `images/<name>` with an `image.yml` that names its `base`, a golden image, and lists its `tools`, and no `iso` or `hardening`. Copy the Packer files from `images/azdo-agent-ubuntu-24.04` and change the names.
 2. Copy `.github/workflows/azdo-agent-ubuntu-24.04.yml` to `<name>.yml` and change the image, base and paths. The job builds the base first.
-3. Add the image to the table in `README.md`, run `just docs`, then `just build <base>` and `just all <name>`. The base's exceptions apply; record one for the role image only for a failure that comes from its tools.
+3. Add the image to the table in `README.md`, copying another row so it has its CIS score badges with its own name in their addresses, run `just docs`, then `just build <base>` and `just all <name>`. The base's exceptions apply; record one for the role image only for a failure that comes from its tools.
 
 ## Add a target
 

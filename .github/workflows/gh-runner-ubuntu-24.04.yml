@@ -39,7 +39,8 @@ jobs:
   qemu:
     name: QEMU
     permissions:
-      contents: read
+      # image.yml's build job reads; only its publish job, on main, writes the results branch.
+      contents: write
     # The self-repository form: always this commit's copy, never the checkout's.
     uses: $/.github/workflows/image.yml
     with:

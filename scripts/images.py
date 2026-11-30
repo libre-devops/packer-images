@@ -35,6 +35,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
@@ -1198,6 +1199,8 @@ def cmd_pin_tools(args: argparse.Namespace) -> None:
     CATALOGUE.write_text(text, encoding="utf-8")
     if not args.tools:
         pin_report_role()
+        if args.force or not ssg_current():
+            pin_ssg()
 
 
 def tag_commit(repo: str, version: str) -> str:
@@ -1400,6 +1403,8 @@ def cmd_render(args: argparse.Namespace) -> None:
     if profile.firewall_services is not None:
         hardening_vars["hardening_firewall_services"] = profile.firewall_services
     hardening_vars.update({s.var: s.value for s in profile.settings})
+    if score_min_percent(image) is not None:
+        hardening_vars["verify_score_min_percent"] = score_min_percent(image)
     hardening_file = work / "hardening.yml"
     hardening_file.write_text(
         "---\n# Rendered by scripts/images.py from images/{0}/hardening. Do not edit.\n{1}".format(
@@ -1637,6 +1642,25 @@ def validate_tools(image: Image) -> list[str]:
     return []
 
 
+def validate_score(image: Image) -> list[str]:
+    """An image's own bar for the CIS score, if it sets one: a share of the rules, 0 to 100."""
+    score = image.spec.get("score")
+    if score is None:
+        return []
+    value = score.get("min_percent") if isinstance(score, dict) else None
+    if set(score if isinstance(score, dict) else ["?"]) != {"min_percent"} or isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= 100:
+        return ["image.yml score must be {min_percent: <0 to 100>}"]
+    return []
+
+
+def score_min_percent(image: Image) -> float | None:
+    """The image's own bar for the CIS score, or its base's; None for the default in verify/vars.yml."""
+    for spec in (image.spec, image.golden.spec):
+        if isinstance(spec.get("score"), dict) and "min_percent" in spec["score"]:
+            return float(spec["score"]["min_percent"])
+    return None
+
+
 def validate_role_image(image: Image) -> list[str]:
     """A role image: a base that is a golden image, tools, and no hardening of its own."""
     problems = []
@@ -1657,7 +1681,7 @@ def validate_role_image(image: Image) -> list[str]:
             problems.append(f"source {target!r}: {name} has no {target!r} target to build on")
     if not spec.get("tools"):
         problems.append("image.yml tools: a role image exists to add tools, so list them")
-    return problems + validate_tools(image)
+    return problems + validate_tools(image) + validate_score(image)
 
 
 def validate_image(image: Image, entries: list[Entry]) -> list[str]:
@@ -1667,7 +1691,7 @@ def validate_image(image: Image, entries: list[Entry]) -> list[str]:
         problems.append(f"image.yml name is {spec.get('name')!r}, not the folder name")
     if "base" in spec:
         return problems + validate_role_image(image)
-    problems += validate_tools(image)
+    problems += validate_tools(image) + validate_score(image)
     iso = spec.get("iso") or {}
     if not iso.get("urls") or not re.fullmatch(r"[0-9a-f]{64}", str(iso.get("sha256", ""))):
         problems.append("image.yml needs iso.urls and a 64 character iso.sha256")
@@ -1984,14 +2008,33 @@ def check_text(result: dict) -> str:
     return ": ".join(parts[1:]) or parts[0]
 
 
-def cmd_gate(args: argparse.Namespace) -> None:
-    """Fail unless every failing audit check is covered by an active, current exception."""
-    image = Image.load(args.image)
-    if not args.report or not Path(args.report).is_file():
-        raise Failure(f"no audit report at {args.report!r}: run `just test {args.image} {args.target}` first")
-    report = json.loads(Path(args.report).read_text(encoding="utf-8"))
+@dataclass
+class AuditAnalysis:
+    """What the gate makes of one goss report: which controls failed, which exceptions cover them,
+    and the problems that fail the gate."""
+
+    results: list[dict]
+    summary: dict
+    failing: dict[str, list[dict]]
+    checked: set[str]
+    entries: list[Entry]
+    coverage: dict[str, Entry]
+    disabled: set[str]
+    problems: list[str]
+    notes: list[str]
+    unexpected: list[str]
+    # Controls an entry covers whose findings it does not accept, so the failure counts.
+    unaccepted: set[str]
+
+
+def load_audit_report(path: str, image: Image, target: str) -> dict:
+    if not path or not Path(path).is_file():
+        raise Failure(f"no audit report at {path!r}: run `just test {image.name} {target}` first")
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def analyse_audit(image: Image, target: str, report: dict) -> AuditAnalysis:
     results = report.get("results") or []
-    summary = report.get("summary") or {}
     on = today()
 
     failing: dict[str, list[dict]] = {}
@@ -2006,18 +2049,19 @@ def cmd_gate(args: argparse.Namespace) -> None:
             if not result.get("successful"):
                 failing.setdefault(control, []).append(result)
 
-    entries = [e for e in load_registry() if e.active and image_covers(e, image, args.target)]
-    coverage = {control: entry for entry in entries for control in image_covers(entry, image, args.target)}
+    entries = [e for e in load_registry() if e.active and image_covers(e, image, target)]
+    coverage = {control: entry for entry in entries for control in image_covers(entry, image, target)}
     # Controls switched off in the role are not audited, so they cannot fail.
-    disabled = load_profile(image, args.target).disabled_controls()
+    disabled = load_profile(image, target).disabled_controls()
 
     problems = [p for entry in entries for p in entry_problems(entry, on)]
     notes: list[str] = []
+    unaccepted: set[str] = set()
     unexpected = sorted((c for c in failing if c not in coverage), key=natural_key)
     for control in unexpected:
         problems.append(f"{control} failed and no exception covers it: fix the image, or record an exception in exceptions.yml")
     for entry in entries:
-        for control in image_covers(entry, image, args.target):
+        for control in image_covers(entry, image, target):
             if control in disabled:
                 notes.append(f"{entry.id} covers {control}, which the image switches off in the role, so the audit skips it.")
             elif control not in checked:
@@ -2028,16 +2072,31 @@ def cmd_gate(args: argparse.Namespace) -> None:
             # is a prompt to check the classification, not a failure.
             if entry.kind == "manual" and any("manual" not in (r.get("title") or "").lower() for r in failing.get(control, [])):
                 notes.append(f"{entry.id} is a manual exception, but the audit's title for {control} does not say Manual: check it is one.")
-        if isinstance(entry.findings, dict) and any(c in checked for c in image_covers(entry, image, args.target)):
+        if isinstance(entry.findings, dict) and any(c in checked for c in image_covers(entry, image, target)):
             # goss prints command output as a quoted string, with \" and \n escaped.
-            text = "\n".join(r.get("summary-line") or "" for c in image_covers(entry, image, args.target) for r in failing.get(c, []))
+            text = "\n".join(r.get("summary-line") or "" for c in image_covers(entry, image, target) for r in failing.get(c, []))
             text = text.replace('\\"', '"').replace("\\n", "\n")
             found = set(re.findall(str(entry.findings.get("pattern")), text))
-            allowed = set(allowed_findings(entry, image.lineage, args.target) or [])
+            allowed = set(allowed_findings(entry, image.lineage, target) or [])
             if found - allowed:
                 problems.append(f"{entry.id} accepts {', '.join(sorted(allowed))}, but the audit also found {', '.join(sorted(found - allowed))}")
+                unaccepted.update(c for c in image_covers(entry, image, target) if c in failing)
             if allowed - found:
                 problems.append(f"{entry.id} accepts {', '.join(sorted(allowed - found))}, which the audit no longer finds: take them out")
+    return AuditAnalysis(results, report.get("summary") or {}, failing, checked, entries, coverage, disabled, problems, notes, unexpected, unaccepted)
+
+
+# How the gate's summary ends, so a published page can tell whether it passed (results_record).
+GATE_PASSED = "Every failed check is covered by an exception, and every exception is current and still needed."
+GATE_FAILED = "**The gate failed"
+
+
+def cmd_gate(args: argparse.Namespace) -> None:
+    """Fail unless every failing audit check is covered by an active, current exception."""
+    image = Image.load(args.image)
+    analysis = analyse_audit(image, args.target, load_audit_report(args.report, image, args.target))
+    results, summary, failing = analysis.results, analysis.summary, analysis.failing
+    problems, notes, coverage = analysis.problems, analysis.notes, analysis.coverage
 
     lines = [
         f"## Audit: {image.name} ({args.target})",
@@ -2061,14 +2120,14 @@ def cmd_gate(args: argparse.Namespace) -> None:
             status = f"{entry.id}, {entry.kind}, {entry.risk} risk, review by {entry.review_by}: {entry.title}" if entry else "**None**"
             lines.append(f"| {control} | {check_text(failing[control][0])} | {len(failing[control])} | {status} |")
         lines.append("")
-    for warning in due_soon(entries, on):
+    for warning in due_soon(analysis.entries, today()):
         lines += [f"Warning: {warning}.", ""]
     if notes:
         lines += ["Notes:", "", *(f"- {n}" for n in notes), ""]
     if problems:
-        lines += [f"**The gate failed with {len(problems)} problem(s):**", "", *(f"- {p}" for p in problems), ""]
+        lines += [f"{GATE_FAILED} with {len(problems)} problem(s):**", "", *(f"- {p}" for p in problems), ""]
     else:
-        lines += ["Every failed check is covered by an exception, and every exception is current and still needed.", ""]
+        lines += [GATE_PASSED, ""]
 
     text = "\n".join(lines)
     Path(args.summary).write_text(text, encoding="utf-8")
@@ -2078,10 +2137,572 @@ def cmd_gate(args: argparse.Namespace) -> None:
     print(text)
 
     if problems:
-        for control in unexpected:
+        for control in analysis.unexpected:
             for result in failing[control]:
                 print(f"FAILED {result.get('title')}: {(result.get('summary-line') or '').strip()}", file=sys.stderr)
         raise Failure(f"audit gate: {len(problems)} problem(s), listed above")
+
+
+# Test results in the format of libre_devops.test_results_report (its
+# files/schemas/test-results.schema.json), so the CIS audit and the CIS score
+# are reported as the tools' tests are: HTML, Markdown, JSON and JUnit.
+RESULTS_SCHEMA = "libre_devops.test_results/v1"
+AUDIT_SUITE = "cis_audit"
+# The sections of both benchmarks the images follow (RHEL 9 v2.0.0, Ubuntu 24.04 v1.0.0).
+CIS_SECTIONS = {
+    "1": "1 Initial Setup",
+    "2": "2 Services",
+    "3": "3 Network",
+    "4": "4 Host Based Firewall",
+    "5": "5 Access Control",
+    "6": "6 Logging and Auditing",
+    "7": "7 System Maintenance",
+}
+CHECK_ID_UNSAFE = re.compile(r"[^A-Za-z0-9_.-]")
+
+
+def cis_section(control: str) -> str:
+    first = control.split(".", 1)[0]
+    return CIS_SECTIONS.get(first, f"Section {first}" if first.isdigit() else "Other")
+
+
+def goss_time(value: object) -> str | None:
+    """goss's nanosecond timestamps as ISO 8601 to the second, in UTC."""
+    match = re.match(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)", str(value or ""))
+    return f"{match.group(1)}Z" if match else None
+
+
+# The report role keeps 64 KiB of a check's output in its JSON; a goss check that lists every
+# unowned file can print megabytes.
+OUTPUT_LIMIT = 64 * 1024
+
+
+def evidence(text: str) -> str:
+    if len(text) <= OUTPUT_LIMIT:
+        return text
+    return text[:OUTPUT_LIMIT] + f"\n[{len(text) - OUTPUT_LIMIT} more characters in the goss report]"
+
+
+def control_name(control: str, results: list[dict]) -> str:
+    """A control's title from its goss checks. Titles read "<control> | <title> | <note>", and a
+    check of two controls names each on a line of its own."""
+    for result in results:
+        for line in (result.get("title") or "").splitlines():
+            parts = [squash(part) for part in line.split("|")]
+            if control in parts[:-1]:
+                return parts[parts.index(control) + 1]
+    # Some checks have no title: name what they look at.
+    first = results[0]
+    looks_at = squash(f"{first.get('resource-type') or ''} {first.get('resource-id') or ''}")
+    return f"CIS {control}: {looks_at}" if looks_at else f"CIS {control}"
+
+
+def audit_results(image: Image, target: str, report: dict) -> dict:
+    """The lockdown audit as one suite of checks, one per CIS control, and the exception registry's
+    entries as the report's waivers, so the report's verdict agrees with the gate's: a failure no
+    entry covers counts, and an entry whose control passed is listed as unused. The gate stays the
+    judge, as it also checks each entry's review date and accepted findings."""
+    analysis = analyse_audit(image, target, report)
+    by_control: dict[str, list[dict]] = {}
+    for result in analysis.results:
+        # goss's own entries, such as the benchmark's metadata, are not CIS controls.
+        for control in filter(CONTROL.fullmatch, result_controls(result)):
+            by_control.setdefault(control, []).append(result)
+
+    checks = []
+    for control, results in by_control.items():
+        ran = [r for r in results if not r.get("skipped")]
+        failed = [r for r in ran if not r.get("successful")]
+        check = {
+            "id": CHECK_ID_UNSAFE.sub("_", control),
+            "name": control_name(control, results),
+            "severity": "medium",
+            "category": cis_section(control),
+        }
+        if not ran:
+            check |= {"status": "skipped", "detail": f"The audit skipped its {len(results)} check(s) for this control"}
+        elif failed:
+            check |= {
+                "status": "failed",
+                "detail": f"{len(failed)} of {len(ran)} check(s) failed: {check_text(failed[0])}",
+                "output": evidence("\n".join(squash(r.get("summary-line")) for r in failed)),
+            }
+        else:
+            check |= {"status": "passed", "detail": f"{len(ran)} check(s) passed"}
+        checks.append(check)
+    # A control the image switches off has no results: say so rather than leave it out.
+    for control in analysis.disabled - set(by_control):
+        entry = analysis.coverage.get(control)
+        why = f" under {entry.id}: {entry.title}" if entry else ""
+        checks.append({
+            "id": CHECK_ID_UNSAFE.sub("_", control),
+            "name": f"CIS {control}",
+            "status": "skipped",
+            "severity": "medium",
+            "category": cis_section(control),
+            "detail": f"Switched off in the hardening profile{why}, so the audit does not check it",
+        })
+    checks.sort(key=lambda c: natural_key(c["id"]))
+
+    waivers = []
+    for entry in analysis.entries:
+        for control in image_covers(entry, image, target):
+            # A skipped check cannot be waived, a control the audit has no check for has nothing to
+            # waive, and a failure outside what the entry accepts counts.
+            if control in analysis.disabled or control not in analysis.checked or control in analysis.unaccepted:
+                continue
+            waiver = {
+                "check": CHECK_ID_UNSAFE.sub("_", control),
+                "suite": AUDIT_SUITE,
+                "reason": f"{entry.title} ({entry.kind}, {entry.risk} risk)",
+                "reference": entry.id,
+            }
+            if entry.review_by:
+                waiver["expires"] = entry.review_by.isoformat()
+            waivers.append(waiver)
+
+    meta = next((r.get("meta") for r in analysis.results if (r.get("meta") or {}).get("benchmark_version")), {}) or {}
+    times = [t for r in analysis.results for t in (goss_time(r.get("start-time")), goss_time(r.get("end-time"))) if t]
+    suite = {
+        "schema": RESULTS_SCHEMA,
+        "suite": AUDIT_SUITE,
+        "name": f"CIS audit ({image.audit_name})",
+        "properties": {
+            "audit": f"{image.audit_name} {image.audit['commit'][:12]}",
+            "benchmark": " ".join(str(meta[k]) for k in ("benchmark_type", "benchmark_os", "benchmark_version") if meta.get(k)) or image.audit_name,
+            "goss checks": str(analysis.summary.get("summary-line") or len(analysis.results)),
+            "exceptions": "exceptions.yml, as waivers: the gate also checks review dates and accepted findings",
+        },
+        "checks": checks,
+    }
+    if times:
+        suite["started"], suite["finished"] = min(times), max(times)
+    return {"suite": suite, "waivers": waivers}
+
+
+def cmd_audit_results(args: argparse.Namespace) -> None:
+    """Write the lockdown audit in the report role's format, with the exceptions as waivers."""
+    image = Image.load(args.image)
+    data = audit_results(image, args.target, load_audit_report(args.report, image, args.target))
+    Path(args.output).write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
+
+
+# The independent CIS score (docs/score.md): OpenSCAP with ComplianceAsCode's SCAP Security Guide.
+XCCDF = "{http://checklists.nist.gov/xccdf/1.2}"
+SSG_RULE_PREFIX = "xccdf_org.ssgproject.content_rule_"
+SSG_PROFILE_PREFIX = "xccdf_org.ssgproject.content_profile_"
+# OpenSCAP's rule results in the report's terms; notselected is left out.
+OSCAP_STATUS = {
+    "pass": ("passed", "Passed"),
+    "fixed": ("passed", "Fixed"),
+    "fail": ("failed", "Failed"),
+    "error": ("error", "OpenSCAP could not evaluate the rule"),
+    "unknown": ("error", "OpenSCAP could not decide the result"),
+    "notapplicable": ("skipped", "Not applicable to this system"),
+    "notchecked": ("skipped", "Not checked: the rule has no automated check"),
+    "informational": ("skipped", "Informational: the rule has no pass or fail"),
+}
+SSG_SEVERITY = {"high": "high", "medium": "medium", "low": "low"}
+
+
+def rule_outcomes(path: Path) -> dict[str, str]:
+    """Each rule's result in an OpenSCAP results file."""
+    return {
+        result.get("idref", ""): (result.findtext(f"{XCCDF}result") or "").strip()
+        for result in ET.parse(path).getroot().iter(f"{XCCDF}rule-result")
+    }
+
+
+def score_results(path: Path, suite: str, min_percent: float | None, beside: Path | None = None) -> dict:
+    """One OpenSCAP results file (oscap xccdf eval --results) as a suite: a check for the score,
+    then one per rule. The score is raw, passed / (passed + failed), so a rule with an exception in
+    the registry still counts as failed. With min_percent the score check fails below it, at
+    critical severity, which the score's report alone counts; the rules report at SSG's severities.
+    With beside, another profile's results (Level 1 beside Level 2), a rule with the same result
+    there is listed only there, though this score still counts it."""
+    root = ET.parse(path).getroot()
+    shown_beside = rule_outcomes(beside) if beside else {}
+    rules: dict[str, ET.Element] = {rule.get("id", ""): rule for rule in root.iter(f"{XCCDF}Rule")}
+    tests = list(root.iter(f"{XCCDF}TestResult"))
+    if len(tests) != 1:
+        raise Failure(f"{path}: expected one TestResult, found {len(tests)}")
+    test = tests[0]
+    profile_el = test.find(f"{XCCDF}profile")
+    profile = (profile_el.get("idref") if profile_el is not None else "") or ""
+    profile_title = next(
+        ((p.findtext(f"{XCCDF}title") or "").strip() for p in root.iter(f"{XCCDF}Profile") if p.get("id") == profile),
+        profile.removeprefix(SSG_PROFILE_PREFIX),
+    )
+
+    checks = []
+    counts = {"passed": 0, "failed": 0}
+    for result in test.iter(f"{XCCDF}rule-result"):
+        outcome = (result.findtext(f"{XCCDF}result") or "").strip()
+        if outcome not in OSCAP_STATUS:
+            continue
+        status, detail = OSCAP_STATUS[outcome]
+        if status in counts:
+            counts[status] += 1
+        idref = result.get("idref", "")
+        if shown_beside.get(idref) == outcome:
+            continue
+        rule = rules.get(idref)
+        title = squash(rule.findtext(f"{XCCDF}title")) if rule is not None else ""
+        cis = sorted(
+            {
+                part.strip()
+                for ref in (rule.iter(f"{XCCDF}reference") if rule is not None else [])
+                # The benchmark's own numbers, not the CIS Controls (cisecurity.org/controls/).
+                if "cisecurity.org/benchmark/" in (ref.get("href") or "")
+                for part in (ref.text or "").split(",")
+                if part.strip()
+            },
+            key=natural_key,
+        )
+        check = {
+            "id": CHECK_ID_UNSAFE.sub("_", idref.removeprefix(SSG_RULE_PREFIX)),
+            "name": title or idref.removeprefix(SSG_RULE_PREFIX),
+            "status": status,
+            "severity": SSG_SEVERITY.get(result.get("severity") or (rule.get("severity") if rule is not None else ""), "info"),
+            "category": cis_section(cis[0]) if cis else "Other",
+            "detail": f"CIS {', '.join(cis)}: {detail}" if cis else detail,
+        }
+        checks.append(check)
+
+    ran = counts["passed"] + counts["failed"]
+    percent = round(100 * counts["passed"] / ran, 1) if ran else 0.0
+    score = {
+        "id": "score",
+        "severity": "critical" if min_percent is not None else "info",
+        "category": "Score",
+        "detail": f"{counts['passed']} of {ran} rules passed: {percent}%, counting rules with an exception as failed",
+        "metrics": {"score_percent": percent, "rules_passed": counts["passed"], "rules_failed": counts["failed"]},
+    }
+    if min_percent is not None:
+        score |= {
+            "name": f"The image scores at least {min_percent:g}% against {profile_title}",
+            "status": "passed" if ran and percent >= min_percent else "failed",
+            "expected": f"At least {min_percent:g}%",
+            "actual": f"{percent}%",
+        }
+    else:
+        score |= {"name": f"The image's score against {profile_title}, reported and not gated", "status": "passed"}
+
+    data = {
+        "schema": RESULTS_SCHEMA,
+        "suite": suite,
+        "name": f"{profile_title} (OpenSCAP)",
+        "properties": {
+            "profile": profile.removeprefix(SSG_PROFILE_PREFIX),
+            "content": f"SCAP Security Guide {squash(root.findtext(f'{XCCDF}version'))}",
+            "score": f"{percent}%, passed / (passed + failed)",
+        },
+        "checks": [score, *checks],
+    }
+    if beside:
+        data["properties"]["rules listed"] = "those the other profile's suite does not list with the same result; the score counts every rule"
+    for key, attribute in (("started", "start-time"), ("finished", "end-time")):
+        stamp = test.get(attribute)
+        if stamp:
+            data[key] = stamp if stamp.endswith("Z") or "+" in stamp else f"{stamp}Z"
+    return data
+
+
+def cmd_score_results(args: argparse.Namespace) -> None:
+    """Write one OpenSCAP results file in the report role's format, with its score."""
+    data = score_results(Path(args.results), args.suite, args.min_percent, Path(args.beside) if args.beside else None)
+    Path(args.output).write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
+
+
+def ssg_pin() -> dict:
+    return load_yaml(ROOT / "versions.yml")["score"]
+
+
+def ssg_url(version: str) -> str:
+    return f"https://github.com/ComplianceAsCode/content/releases/download/v{version}/scap-security-guide-{version}.zip"
+
+
+def fetch_ssg() -> Path:
+    """Download the pinned SCAP Security Guide on the build host, with retries, check it against
+    its pinned SHA-256, and unpack the datastreams the test VMs need. Returns their directory, with
+    content.json describing them for the test."""
+    pin = ssg_pin()
+    version, checksum = str(pin["ssg"]), str(pin["ssg_sha256"])
+    products = {str(k): v for k, v in (pin.get("products") or {}).items()}
+    dest = CACHE / "ssg" / version
+    marker = dest / ".pinned"
+    if marker.is_file() and marker.read_text().strip() == checksum and all((dest / f"ssg-{p['product']}-ds.xml").is_file() for p in products.values()):
+        return dest
+    shutil.rmtree(dest, ignore_errors=True)
+    dest.mkdir(parents=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        archive = Path(tmp) / "ssg.zip"
+        download(ssg_url(version), archive)
+        actual = hashlib.sha256(archive.read_bytes()).hexdigest()
+        if actual != checksum:
+            raise Failure(f"scap-security-guide-{version}.zip: SHA-256 {actual} does not match the pinned {checksum}")
+        with zipfile.ZipFile(archive) as bundle:
+            for spec in products.values():
+                name = f"scap-security-guide-{version}/ssg-{spec['product']}-ds.xml"
+                with bundle.open(name) as source, (dest / Path(name).name).open("wb") as target:
+                    shutil.copyfileobj(source, target)
+    (dest / "content.json").write_text(json.dumps({"version": version, "products": products}, indent=1) + "\n", encoding="utf-8")
+    marker.write_text(checksum + "\n")
+    print(f"Fetched SCAP Security Guide {version} (SHA-256 checked against the pin)", file=sys.stderr)
+    return dest
+
+
+def cmd_score_content(_: argparse.Namespace) -> None:
+    print(fetch_ssg())
+
+
+def ssg_current() -> bool:
+    """Whether the pinned SHA-256 is GitHub's digest of the pinned version's archive, which a bump
+    of the version alone breaks, without downloading the archive."""
+    pin = ssg_pin()
+    version = str(pin["ssg"])
+    release = github_api(f"repos/ComplianceAsCode/content/releases/tags/v{version}")
+    recorded = next((a.get("digest") for a in release.get("assets") or [] if a.get("name") == f"scap-security-guide-{version}.zip"), None)
+    return recorded == f"sha256:{pin['ssg_sha256']}"
+
+
+def pin_ssg() -> None:
+    """Pin the SCAP Security Guide in versions.yml to its archive's SHA-256, once it matches the
+    release's own SHA-512 file and GitHub's digest."""
+    path = ROOT / "versions.yml"
+    version = str(ssg_pin()["ssg"])
+    url = ssg_url(version)
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        download(url, work / "ssg.zip")
+        download(url + ".sha512", work / "ssg.zip.sha512")
+        data = (work / "ssg.zip").read_bytes()
+        listed = (work / "ssg.zip.sha512").read_text(encoding="utf-8").split()
+        if not listed or listed[0].lower() != hashlib.sha512(data).hexdigest():
+            raise Failure(f"scap-security-guide-{version}.zip does not match its release's SHA-512 file")
+        digest = hashlib.sha256(data).hexdigest()
+    release = github_api(f"repos/ComplianceAsCode/content/releases/tags/v{version}")
+    recorded = next((a.get("digest") for a in release.get("assets") or [] if a.get("name") == f"scap-security-guide-{version}.zip"), None)
+    if recorded != f"sha256:{digest}":
+        raise Failure(f"scap-security-guide-{version}.zip has SHA-256 {digest}, but GitHub recorded {recorded}")
+    text = path.read_text(encoding="utf-8")
+    updated, count = re.subn(r"^(  ssg_sha256: )\S*$", lambda m: m.group(1) + digest, text, count=1, flags=re.MULTILINE)
+    if count != 1:
+        raise Failure("versions.yml score has no ssg_sha256 line to update")
+    path.write_text(updated, encoding="utf-8")
+    print(f"SCAP Security Guide {version}: pinned to SHA-256 {digest[:16]}... (matches its SHA-512 file and GitHub's digest)", file=sys.stderr)
+
+
+# The latest results of each image's pipeline on main, which CI commits to a branch of their own
+# (scripts/publish.sh): a page for each image and target with its reports' Markdown, a shields.io
+# badge for each CIS score, which the README shows, and an index of every image. Built from what a
+# test leaves in output/<image>/<target>/.
+SCORE_LEVEL = re.compile(r"level(\d)(_server)?")
+
+
+def read_json(path: Path) -> dict | None:
+    """A JSON file's content, or None when there is no such file."""
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
+
+
+def report_outcome(path: Path) -> dict | None:
+    """A report's verdict and counts, from the report role's test-results.json."""
+    report = read_json(path)
+    if report is None:
+        return None
+    summary = report.get("summary") or {}
+    counts = {key: summary.get(key, 0) for key in ("passed", "failed", "error", "warning", "waived", "skipped")}
+    return {"verdict": report.get("verdict"), "title": report.get("title"), **counts}
+
+
+def results_record(out: Path, image: str, target: str) -> dict | None:
+    """What a test of an image found, for its published page: each CIS score, the audit gate's
+    verdict and the tools' tests. None when the test stopped before the score."""
+    scores = []
+    for path in sorted((out / "score").glob("*.json")):
+        suite = read_json(path)
+        checks = suite.get("checks") or []
+        if suite.get("schema") != RESULTS_SCHEMA or not checks or checks[0].get("id") != "score":
+            continue
+        score, level = checks[0], SCORE_LEVEL.search(suite["suite"])
+        scores.append(
+            {
+                "suite": suite["suite"],
+                "level": f"Level {level.group(1)}{' Server' if level.group(2) else ''}" if level else suite["suite"],
+                "benchmark": suite.get("name", suite["suite"]).removesuffix(" (OpenSCAP)"),
+                "percent": score["metrics"]["score_percent"],
+                "passed": score["metrics"]["rules_passed"],
+                "failed": score["metrics"]["rules_failed"],
+                "gated": score.get("severity") == "critical",
+                "bar": score.get("expected"),
+                "status": score["status"],
+            }
+        )
+    report = read_json(out / "score" / "report" / "test-results.json")
+    if not scores or report is None:
+        return None
+    properties = report.get("properties") or {}
+    summary = out / "audit" / "summary.md"
+    audit = report_outcome(out / "audit" / "report" / "test-results.json")
+    if summary.is_file():
+        text = summary.read_text(encoding="utf-8")
+        gate = "passed" if GATE_PASSED in text else "failed" if GATE_FAILED in text else None
+        audit = {**(audit or {}), "gate": gate}
+    return {
+        "image": image,
+        "target": target,
+        "commit": properties.get("commit"),
+        "run": properties.get("run"),
+        "measured": report.get("generated"),
+        "content": properties.get("content"),
+        "scores": scores,
+        "audit": audit,
+        "tests": report_outcome(out / "tests" / "test-results.json"),
+    }
+
+
+def score_badge(score: dict) -> dict:
+    """A shields.io endpoint badge for a score: green at or over its bar, red under it, and blue
+    when it is only reported."""
+    colour = ("brightgreen" if score["status"] == "passed" else "red") if score["gated"] else "blue"
+    return {"schemaVersion": 1, "label": f"CIS {score['level']}", "message": f"{score['percent']:.1f}%", "color": colour}
+
+
+def badge_name(score: dict) -> str:
+    """The badge's file name, such as level1.json, which the README's badge URLs name."""
+    level = SCORE_LEVEL.search(score["suite"])
+    return f"level{level.group(1)}.json" if level else f"{score['suite']}.json"
+
+
+def measured_text(value: str | None, with_time: bool = True) -> str:
+    """A report's time as a date (and time) to read, such as 30 November 2026, 17:28 UTC."""
+    if not value:
+        return "unknown"
+    moment = datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(timezone.utc)
+    return f"{moment.day} {moment:%B %Y}" + (f", {moment:%H:%M} UTC" if with_time else "")
+
+
+def commit_text(record: dict, repository: str | None) -> str:
+    """The commit a record was tested at, linked when it is a plain commit in a known repository."""
+    commit = record.get("commit") or "unknown"
+    if repository and re.fullmatch(r"[0-9a-f]{7,40}", commit):
+        return f"[`{commit}`]({repository}/commit/{commit})"
+    return f"`{commit}`"
+
+
+def verdict_text(outcome: dict | None, key: str = "verdict") -> str:
+    if not outcome or not outcome.get(key):
+        return "Not run"
+    return outcome[key].capitalize()
+
+
+def score_text(score: dict) -> str:
+    text = f"**{score['percent']:.1f}%** ({score['passed']} of {score['passed'] + score['failed']} rules)"
+    if not score["gated"]:
+        return f"{text}, reported only"
+    bar = (score["bar"] or "its bar").replace("At least", "at least")
+    return f"{text}, {bar} needed: {score['status']}"
+
+
+def results_page(record: dict, out: Path, repository: str | None = None) -> dict[str, str]:
+    """The files published for an image and target: its page (README.md), the reports' Markdown,
+    its record and a badge for each score."""
+    image, target = record["image"], record["target"]
+    run = f" in [this run]({record['run']}), whose artifact keeps the HTML pages, JSON and JUnit for 90 days" if record.get("run") else ""
+    lines = [
+        f"# {image} ({target})",
+        "",
+        f"The latest results from this image's pipeline on `main`, which CI publishes after each run. "
+        f"Measured on {measured_text(record.get('measured'))}, from commit {commit_text(record, repository)}{run}.",
+        "",
+        "| Result | Outcome |",
+        "|---|---|",
+        *(f"| CIS {score['level']} score | {score_text(score)} |" for score in record["scores"]),
+        f"| CIS audit gate | {verdict_text(record.get('audit'), 'gate')} |",
+    ]
+    tests = record.get("tests")
+    if tests:
+        counts = f"{tests['passed']} passed, {tests['failed'] + tests['error']} failed, {tests['skipped']} skipped"
+        lines.append(f"| Tools' tests | {verdict_text(tests)}: {counts} |")
+    how = f" ([how the score works]({repository}/blob/main/docs/score.md))" if repository else ""
+    # Each level's profile names the same benchmark: CIS AlmaLinux OS 9 Benchmark for Level 1 - Server.
+    benchmarks = " and ".join(dict.fromkeys(re.sub(r"\s+for Level\b.*$", "", s["benchmark"]) for s in record["scores"]))
+    lines += [
+        "",
+        f"The scores are OpenSCAP's, with {record.get('content') or 'the SCAP Security Guide'}, against the {benchmarks}: "
+        f"the rules passed out of those passed and failed, counting a rule with an exception as failed{how}.",
+        "",
+        "- [The CIS score's report](score.md)",
+    ]
+    files = {"score.md": (out / "score" / "report" / "test-results.md").read_text(encoding="utf-8")}
+    audit_parts = [path for path in (out / "audit" / "summary.md", out / "audit" / "report" / "test-results.md") if path.is_file()]
+    if audit_parts:
+        files["audit.md"] = "\n\n".join(path.read_text(encoding="utf-8").strip() for path in audit_parts) + "\n"
+        lines.append("- [The CIS audit](audit.md): the gate's summary, then the report")
+    if (out / "tests" / "test-results.md").is_file():
+        files["tests.md"] = (out / "tests" / "test-results.md").read_text(encoding="utf-8")
+        lines.append("- [The tools' tests](tests.md)")
+    files["README.md"] = "\n".join(lines) + "\n"
+    files["results.json"] = json.dumps(record, indent=2) + "\n"
+    for score in record["scores"]:
+        files[badge_name(score)] = json.dumps(score_badge(score)) + "\n"
+    return files
+
+
+def results_index(records: list[dict], repository: str | None = None) -> str:
+    """The results branch's front page: a row for each image and target."""
+    levels = sorted({score["level"] for record in records for score in record["scores"]})
+    script = f"[`scripts/publish.sh`]({repository}/blob/main/scripts/publish.sh)" if repository else "`scripts/publish.sh`"
+    lines = [
+        "# Test results",
+        "",
+        f"The latest results of each image's pipeline on `main`, which CI commits here with {script} after every run "
+        "that gets as far as the CIS score. Nothing here is edited by hand. Each image's page has its reports, and each "
+        "run's artifact keeps the HTML pages, JSON and JUnit for 90 days.",
+        "",
+    ]
+    if not records:
+        return "\n".join([*lines, "No results yet.", ""])
+    lines += [
+        "| Image | Target | " + " | ".join(f"CIS {level}" for level in levels) + " | CIS audit gate | Tools' tests | Measured | Commit |",
+        "|---|---|" + "---:|" * len(levels) + "---|---|---|---|",
+    ]
+    for record in sorted(records, key=lambda r: (r["image"], r["target"])):
+        scores = {score["level"]: score for score in record["scores"]}
+        cells = []
+        for level in levels:
+            score = scores.get(level)
+            if score is None:
+                cells.append("")
+            elif score["gated"] and score["status"] != "passed":
+                cells.append(f"**{score['percent']:.1f}%, under the bar**")
+            else:
+                cells.append(f"{score['percent']:.1f}%")
+        tests = verdict_text(record["tests"]) if record.get("tests") else ""
+        lines.append(
+            f"| [{record['image']}]({record['image']}/{record['target']}) | {record['target']} | " + " | ".join(cells) + " | "
+            f"{verdict_text(record.get('audit'), 'gate')} | {tests} | {measured_text(record.get('measured'), with_time=False)} | "
+            f"{commit_text(record, repository)} |"
+        )
+    return "\n".join([*lines, ""])
+
+
+def cmd_results_page(args: argparse.Namespace) -> None:
+    out = ROOT / "output" / args.image / args.target
+    record = results_record(out, args.image, args.target)
+    if record is None:
+        print(f"images.py: {out} has no CIS score, so there is nothing to publish", file=sys.stderr)
+        return
+    folder = Path(args.output) / args.image / args.target
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, text in results_page(record, out, args.repository).items():
+        (folder / name).write_text(text, encoding="utf-8")
+
+
+def cmd_results_index(args: argparse.Namespace) -> None:
+    root = Path(args.directory)
+    records = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(root.glob("*/*/results.json"))]
+    (root / "README.md").write_text(results_index(records, args.repository), encoding="utf-8")
 
 
 def cmd_exceptions(_: argparse.Namespace) -> None:
@@ -2181,6 +2802,35 @@ def main() -> int:
     sub.add_argument("report", help="the goss JSON report")
     sub.add_argument("--summary", required=True, help="where to write the Markdown summary")
     sub.set_defaults(func=cmd_gate)
+
+    sub = commands.add_parser("audit-results", help="write the audit as test results for the report role, with the exceptions as waivers")
+    sub.add_argument("image")
+    sub.add_argument("target")
+    sub.add_argument("report", help="the goss JSON report")
+    sub.add_argument("--output", required=True, help="the JSON file to write: {suite, waivers}")
+    sub.set_defaults(func=cmd_audit_results)
+
+    sub = commands.add_parser("score-results", help="write an OpenSCAP results file as test results for the report role, with its score")
+    sub.add_argument("results", help="the XCCDF results file (oscap xccdf eval --results)")
+    sub.add_argument("--suite", required=True, help="the suite's id, such as cis_level1_server")
+    sub.add_argument("--min-percent", type=float, help="the score below which the score check fails; omit to report it only")
+    sub.add_argument("--beside", help="another profile's results file: list a rule only there when its result is the same")
+    sub.add_argument("--output", required=True, help="the JSON file to write")
+    sub.set_defaults(func=cmd_score_results)
+
+    commands.add_parser("score-content", help="fetch the pinned SCAP Security Guide and print the directory of its datastreams").set_defaults(func=cmd_score_content)
+
+    sub = commands.add_parser("results-page", help="write an image's published results page, reports and score badges from its last test")
+    sub.add_argument("image")
+    sub.add_argument("target", nargs="?", default="qemu")
+    sub.add_argument("--output", required=True, help="the directory to write <image>/<target>/ into")
+    sub.add_argument("--repository", help="the repository's web address, to link the commit and the docs")
+    sub.set_defaults(func=cmd_results_page)
+
+    sub = commands.add_parser("results-index", help="write the results branch's index from every <image>/<target>/results.json in a directory")
+    sub.add_argument("directory")
+    sub.add_argument("--repository", help="the repository's web address, to link the commits")
+    sub.set_defaults(func=cmd_results_index)
 
     args = parser.parse_args()
     try:

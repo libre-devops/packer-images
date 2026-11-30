@@ -47,7 +47,9 @@ smoke)
 		-e verify_audit_archive="$("${images[@]}" audit-archive "$image")" \
 		-e verify_audit_binary="$("${images[@]}" audit-binary "$image")" \
 		-e verify_audit_output="$out/audit/" \
-		-e verify_tests_output="$out/tests/" "${@:3}" || status=$?
+		-e verify_tests_output="$out/tests/" \
+		-e verify_score_content="$("${images[@]}" score-content)" \
+		-e verify_score_output="$out/score/" "${@:3}" || status=$?
 	if [[ ${KEEP:-0} == 1 ]]; then
 		echo "KEEP=1: the VM is still running, with its key in $workdir. Remove it with: just azure-destroy" >&2
 		exit "$status"

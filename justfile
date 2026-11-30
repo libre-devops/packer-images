@@ -91,6 +91,12 @@ all image target="qemu": (build image target) (test image target)
 report image target="qemu":
     scripts/report.sh '{{ image }}' '{{ target }}'
 
+# Publish an image's last test results to the results branch, which the README's CIS score badges
+# read. CI does it on main; needs GH_TOKEN and GITHUB_REPOSITORY, and DRY_RUN=1 only shows what it
+# would commit: just publish ubuntu-24.04
+publish image target="qemu":
+    scripts/publish.sh '{{ image }}' '{{ target }}'
+
 # Re-run the audit gate on the last test's report, for example after editing exceptions.yml.
 gate image target="qemu":
     {{ images }} gate '{{ image }}' '{{ target }}' "$(find 'output/{{ image }}/{{ target }}/audit' -maxdepth 1 -name '*.json' -print -quit)" --summary 'output/{{ image }}/{{ target }}/audit/summary.md'

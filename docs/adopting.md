@@ -27,6 +27,9 @@ and gives you the audit report for each image before anything touches a cloud.
 | Sizes of the CIS volumes | `ansible/base.yml`: `base_cis_volumes` | the installers' layouts: `/var` 6 GiB, `/var/log` 3 GiB, the rest 2 GiB |
 | Size of the root filesystem, which holds `/opt`, on the `azure-arm` target (the Marketplace images' are 2 to 2.5 GiB) | `ansible/base.yml`: `base_root_size` | the installer's root volume, 12 GiB |
 | Which tools each image carries | each image's `image.yml` `tools`, from the catalogue in `tools/tools.yml` | see each image's README |
+| The CIS score's bar: the share of CIS Level 1 Server rules an image must pass ([`score.md`](./score.md)) | `ansible/verify/vars.yml`: `verify_score_min_percent`, or an image's `image.yml` `score: {min_percent: ...}` | `85` |
+| The SCAP Security Guide product and CIS profiles for each distribution the test VMs run | `versions.yml`: `score.products` | AlmaLinux 9, RHEL 9 and Ubuntu 24.04 |
+| The branch each pipeline publishes its results to on `main`, and the README's CIS score badges, which name the repository | `RESULTS_BRANCH` in the image workflow's publish step; the badge addresses in `README.md` | `results`, in this repository |
 
 In CI, any `azure.yml` setting except `tags` can be overridden for a run with an environment
 variable, `AZURE_IMAGES_<SETTING>` in capitals, such as `AZURE_IMAGES_LOCATION=westeurope`.

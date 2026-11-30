@@ -171,12 +171,212 @@
         fetch_audit_output: true
         audit_output_destination: "{{ verify_audit_output }}"
 
-# A second play, because the lockdown role's audit-only mode ends the first
-# one for the host (meta: end_host), and after the audit, which must see the
-# VM as it first booted: the tools write to the user's home (az makes
-# ~/.azure), which CIS 7.2.10 checks. As a user would, not root: the hardened
-# umask, mount options and user namespace limits are what break tools, and
-# only for other users.
+# A second play, because the lockdown role's audit-only mode ends the first one for the host (meta:
+# end_host). The audit as a report like the tools' tests, then the independent CIS score
+# (docs/score.md): OpenSCAP, from the distribution's packages, scores the VM against SCAP Security
+# Guide's CIS Level 1 and Level 2 Server profiles. Before the tools' checks, which write to the
+# user's home, so the score sees the VM as it first booted, as the audit does; OpenSCAP itself is
+# the only thing installed. The reports do not fail the play: the last play judges them, so every
+# report is written whichever fails.
+- name: Report the CIS audit and score the image
+  hosts: test_vms
+  become: true
+  gather_facts: true
+  vars_files:
+    - verify/vars.yml
+  vars:
+    verify_score_content_info: "{{ lookup('ansible.builtin.file', verify_score_content ~ '/content.json') | from_json }}"
+    verify_score_key: "{{ ansible_facts['distribution'] }}-{{ ansible_facts['distribution_major_version'] }}"
+    verify_score_product: "{{ verify_score_content_info.products[verify_score_key] }}"
+    verify_score_levels:
+      - {suite: cis_level1_server, profile: "{{ verify_score_product.level1 }}", min_percent: "{{ verify_score_min_percent }}"}
+      # Level 2 lists only the rules it adds, or judges differently, beside Level 1's.
+      - {suite: cis_level2_server, profile: "{{ verify_score_product.level2 }}", beside: cis_level1_server}
+  tasks:
+    # The gate (images.py gate) stays the judge of the audit, as it also checks each exception's
+    # review date and the findings it accepts; this report shows the same results, with each
+    # exception as a waiver.
+    - name: Report the CIS audit
+      vars:
+        # Delegated tasks run under the controller's own Python, whatever the VM uses.
+        ansible_python_interpreter: "{{ ansible_playbook_python }}"
+      block:
+        - name: Find the audit's report
+          ansible.builtin.find:
+            paths: "{{ verify_audit_output }}"
+            patterns: "*.json"
+          register: verify_audit_reports
+          delegate_to: localhost
+          become: false
+
+        - name: Check the audit wrote one report
+          ansible.builtin.assert:
+            that: verify_audit_reports.matched == 1
+            fail_msg: "The audit wrote {{ verify_audit_reports.matched }} reports to {{ verify_audit_output }}, not one"
+            quiet: true
+
+        # Beside the report, not in the audit's own directory, where the gate looks for goss's.
+        - name: Make the audit report's directory
+          ansible.builtin.file:
+            path: "{{ verify_audit_output }}/report"
+            state: directory
+            mode: "0755"
+          delegate_to: localhost
+          become: false
+
+        - name: Turn the audit into test results, with the exceptions as waivers
+          ansible.builtin.command:
+            argv: >-
+              {{ verify_images_py + ['audit-results', image_name, image_target, verify_audit_reports.files[0].path,
+                 '--output', verify_audit_output ~ '/report/audit-results.json'] }}
+          delegate_to: localhost
+          become: false
+          changed_when: false
+
+        - name: Keep the audit's results for the report
+          ansible.builtin.set_fact:
+            verify_cis_audit: "{{ verify_audit_input.suite }}"
+            verify_cis_audit_waivers: "{{ verify_audit_input.waivers }}"
+          vars:
+            verify_audit_input: "{{ lookup('ansible.builtin.file', verify_audit_output ~ '/report/audit-results.json') | from_json }}"
+
+        - name: Report the audit
+          ansible.builtin.include_role:
+            name: "{{ image_test_report_role }}"
+          vars:
+            test_results_report_dir: "{{ verify_audit_output }}/report"
+            test_results_report_title: "CIS audit of {{ image_name | default('the image') }} ({{ image_target }})"
+            test_results_report_properties: "{{ verify_report_properties }}"
+            test_results_report_host_label: "{{ verify_report_label }}"
+            test_results_report_facts: [verify_cis_audit]
+            test_results_report_waivers: "{{ verify_cis_audit_waivers }}"
+            test_results_report_enforce: false
+
+    - name: Check there is score content for this distribution
+      ansible.builtin.assert:
+        that: verify_score_key in verify_score_content_info.products
+        fail_msg: >-
+          versions.yml score.products has no SSG product for {{ verify_score_key }}
+          (it has {{ verify_score_content_info.products | list | join(', ') }})
+        quiet: true
+
+    # The image ships with apt's package lists emptied.
+    - name: Refresh the package lists
+      ansible.builtin.apt:
+        update_cache: true
+      register: verify_apt_lists
+      until: verify_apt_lists is succeeded
+      retries: 5
+      delay: 30
+      when: ansible_facts['os_family'] == 'Debian'
+
+    - name: Install OpenSCAP
+      ansible.builtin.package:
+        name: openscap-scanner
+        state: present
+      register: verify_openscap
+      until: verify_openscap is succeeded
+      retries: 5
+      delay: 30
+
+    - name: Make a directory for the scans
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: score.
+      register: verify_score_dir
+
+    - name: Copy the SCAP Security Guide's datastream
+      ansible.builtin.copy:
+        src: "{{ verify_score_content }}/ssg-{{ verify_score_product.product }}-ds.xml"
+        dest: "{{ verify_score_dir.path }}/ds.xml"
+        mode: "0600"
+
+    # oscap exits 2 when a rule failed, which is the point of scoring; 1 is an error. Each profile
+    # takes about a minute.
+    - name: Score the VM against each CIS level
+      ansible.builtin.command:
+        argv:
+          - oscap
+          - xccdf
+          - eval
+          - --profile
+          - "xccdf_org.ssgproject.content_profile_{{ item.profile }}"
+          - --results
+          - "{{ verify_score_dir.path }}/{{ item.suite }}-results.xml"
+          - --report
+          - "{{ verify_score_dir.path }}/{{ item.suite }}-report.html"
+          - "{{ verify_score_dir.path }}/ds.xml"
+      register: verify_score_runs
+      changed_when: false
+      failed_when: verify_score_runs.rc not in [0, 2]
+      loop: "{{ verify_score_levels }}"
+      loop_control:
+        label: "{{ item.profile }}"
+
+    - name: Fetch the results and OpenSCAP's own reports
+      ansible.builtin.fetch:
+        src: "{{ verify_score_dir.path }}/{{ item.0.suite }}-{{ item.1 }}"
+        dest: "{{ verify_score_output }}/"
+        flat: true
+      loop: "{{ verify_score_levels | product(['results.xml', 'report.html']) | list }}"
+      loop_control:
+        label: "{{ item.0.suite }}-{{ item.1 }}"
+
+    - name: Remove the scans' directory
+      ansible.builtin.file:
+        path: "{{ verify_score_dir.path }}"
+        state: absent
+
+    - name: Report the score
+      vars:
+        ansible_python_interpreter: "{{ ansible_playbook_python }}"
+      block:
+        - name: Turn each level's results into test results, with its score
+          ansible.builtin.command:
+            argv: >-
+              {{ verify_images_py + ['score-results', verify_score_output ~ '/' ~ item.suite ~ '-results.xml',
+                 '--suite', item.suite, '--output', verify_score_output ~ '/' ~ item.suite ~ '.json']
+                 + (['--min-percent', item.min_percent | string] if item.min_percent is defined else [])
+                 + (['--beside', verify_score_output ~ '/' ~ item.beside ~ '-results.xml'] if item.beside is defined else []) }}
+          delegate_to: localhost
+          become: false
+          changed_when: false
+          loop: "{{ verify_score_levels }}"
+          loop_control:
+            label: "{{ item.suite }}"
+
+        - name: Keep the scores for the report
+          ansible.builtin.set_fact:
+            verify_cis_score_level1: "{{ lookup('ansible.builtin.file', verify_score_output ~ '/cis_level1_server.json') | from_json }}"
+            verify_cis_score_level2: "{{ lookup('ansible.builtin.file', verify_score_output ~ '/cis_level2_server.json') | from_json }}"
+
+        # Only the Level 1 score check is critical, so it alone decides the verdict; the rules
+        # report at SSG's own severities, as warnings when they fail.
+        - name: Report the score
+          ansible.builtin.include_role:
+            name: "{{ image_test_report_role }}"
+          vars:
+            test_results_report_dir: "{{ verify_score_output }}/report"
+            test_results_report_title: >-
+              CIS score of {{ image_name | default('the image') }} ({{ image_target }}):
+              Level 1 Server {{ verify_cis_score_level1.checks[0].metrics.score_percent }}%,
+              Level 2 Server {{ verify_cis_score_level2.checks[0].metrics.score_percent }}%
+            test_results_report_properties: >-
+              {{ verify_report_properties | combine({'content': 'SCAP Security Guide ' ~ verify_score_content_info.version,
+                 'gate': 'CIS Level 1 Server at least ' ~ verify_score_min_percent ~ '%, raw'}) }}
+            test_results_report_host_label: "{{ verify_report_label }}"
+            test_results_report_facts: [verify_cis_score_level1, verify_cis_score_level2]
+            test_results_report_fail_severity: critical
+            test_results_report_enforce: false
+
+        - name: Note the score's verdict
+          ansible.builtin.set_fact:
+            verify_report_verdicts: "{{ verify_report_verdicts | default({}) | combine({'CIS score': test_results_report_result.verdict}) }}"
+
+# A third play, after the audit and the score, which must see the VM as it first booted: the tools
+# write to the user's home (az makes ~/.azure), which CIS 7.2.10 checks. As a user would, not root:
+# the hardened umask, mount options and user namespace limits are what break tools, and only for
+# other users.
 - name: Check the image's tools
   hosts: test_vms
   become: false
@@ -214,14 +414,16 @@
       loop_control:
         label: "{{ item.name }}"
 
-# A third play, after the checks and the audit: each tool's own tests, the role its catalogue entry
+# A fourth play, after the checks and the audit: each tool's own tests, the role its catalogue entry
 # names under `tests` (an installed role's checks, such as Defender for Endpoint's), then one report
-# for them all, written next to the audit's. As root, which test roles need. The report role fails
-# the play when a test that counts failed.
+# for them all, written next to the audit's. As root, which test roles need. The last play judges
+# the report.
 - name: Run the tools' own tests
   hosts: test_vms
   become: true
   gather_facts: true
+  vars_files:
+    - verify/vars.yml
   vars:
     verify_tested: "{{ image_tools | selectattr('tests', 'defined') | list }}"
   tasks:
@@ -240,9 +442,22 @@
             name: "{{ image_test_report_role }}"
           vars:
             test_results_report_dir: "{{ verify_tests_output }}"
-            # The report is published, so it says what it is for: the image, the target, the
-            # commit it was built from (-dirty with local changes) and, in a pipeline, the run.
             test_results_report_title: "Tests of the tools in {{ image_name | default('the image') }} ({{ image_target }})"
-            test_results_report_properties: >-
-              {{ {'image': image_name | default(''), 'target': image_target, 'commit': image_commit | default(''),
-                  'run': image_run_url | default('')} | dict2items | rejectattr('value', 'equalto', '') | items2dict }}
+            test_results_report_properties: "{{ verify_report_properties }}"
+            test_results_report_host_label: "{{ verify_report_label }}"
+            test_results_report_enforce: false
+
+        - name: Note the tests' verdict
+          ansible.builtin.set_fact:
+            verify_report_verdicts: "{{ verify_report_verdicts | default({}) | combine({'tool tests': test_results_report_result.verdict}) }}"
+
+# The last play: fail the test if a report failed, once every report is written. The Azure run
+# judges after its gate instead (verify_judge_reports: false), so the gate runs whichever failed.
+- name: Judge the reports
+  hosts: test_vms
+  become: false
+  gather_facts: false
+  tasks:
+    - name: Check every report passed
+      ansible.builtin.include_tasks: verify/judge.yml
+      when: verify_judge_reports | default(true) | bool

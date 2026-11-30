@@ -1,0 +1,17 @@
+---
+# Settings for the test's reports (verify.yml), shared by its plays.
+verify_repo: "{{ playbook_dir }}/.."
+verify_images_py: [uv, run, --quiet, --no-sync, --project, "{{ verify_repo }}", "{{ verify_repo }}/scripts/images.py"]
+
+# The independent CIS score (docs/score.md) fails the test below this share of CIS Level 1 Server
+# rules passed, counting rules with an exception as failed. An image can set its own in image.yml
+# (score: min_percent). Level 2 Server is scored and reported, not gated.
+verify_score_min_percent: 85
+
+# Every report is published, so it says what it is for: the image, the target, the commit it was
+# built from (-dirty with local changes) and, in a pipeline, the run.
+verify_report_properties: >-
+  {{ {'image': image_name | default(''), 'target': image_target, 'commit': image_commit | default(''),
+      'run': image_run_url | default('')} | dict2items | rejectattr('value', 'equalto', '') | items2dict }}
+# Reports compare across runs by the host's label, so it is the image, not the VM's name.
+verify_report_label: "{{ image_name | default(inventory_hostname) }}"

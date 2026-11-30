@@ -1,12 +1,14 @@
 # The Azure target
 
-The plan for the `azure-arm` target, which builds each image into an Azure Compute Gallery. The QEMU
-target proves the code; the cloud images are what people use. Nothing here runs until Craig says the
-first Azure run can go ahead, since it creates resources that cost money.
+The `azure-arm` target builds each image into an Azure Compute Gallery. The QEMU target proves the
+code; the cloud images are what people use. A run creates resources that cost money, so it starts
+only by hand, and destroys everything it made at its end. The golden images have been through it end
+to end; the role images and the CIS score have not yet (see the README's Roadmap).
 
 ## The flow
 
-One manually started pipeline per run, every step a `just` recipe:
+One run, started by hand, every step a `just` recipe. It runs from a workstation signed in with
+`az login` for now; a manually started workflow is planned (see Sign-in):
 
 1. **Gallery.** `just azure-gallery` applies `terraform/azure/gallery`: a resource group for the
    run, the gallery and an image definition for each image, with the Libre DevOps modules (`rg`,
@@ -22,8 +24,8 @@ One manually started pipeline per run, every step a `just` recipe:
    `KEEP=1 just azure-smoke <image>` leaves it running and prints how to reach it, until
    `just azure-destroy`.
 4. **Destroy.** `just azure-destroy` deletes the image versions (Terraform does not know them, and a
-   definition with versions cannot be deleted), then destroys both stacks. The pipeline runs it even
-   when an earlier step fails, and as a last resort deletes the run's resource group by name.
+   definition with versions cannot be deleted), then destroys both stacks, and as a last resort
+   deletes whatever is left in the run's resource group. Run it even when an earlier step fails.
 
 The gallery, smoke test and destroy stages are `ansible/azure-run.yml`, one stage per call, run on
 the control node by `scripts/azure.sh`. Each Terraform and Azure CLI call retries, Terraform's
@@ -123,7 +125,21 @@ Locally, `az login`; Packer uses the Azure CLI's sign-in and Terraform the same.
 workflow signs in with GitHub OIDC through the organisation variables the tenant bootstrap
 published (`AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`), so no secret is stored.
 That service principal is Owner of the subscription and trusts any repository in the organisation,
-so only the manually started Azure workflow asks for an id token, never a pull request run.
+so only the manually started Azure workflow, when it comes, will ask for an id token, never a pull
+request run.
+
+## Cleaning up
+
+`just azure-destroy` deletes everything a run made; run it even when an earlier step fails. Everything a run makes carries the `Application` tag from `azure.yml` and the run's id,
+so after a run this lists nothing:
+
+```bash
+az resource list --tag Application=packer-images --output table
+```
+
+A failed publish can leave an image version in state Failed, which blocks deleting its definition
+until it is deleted itself (`az sig image-version delete`). The tenant bootstrap's own resource
+group, and Azure's `NetworkWatcherRG`, are not the run's and stay.
 
 ## Cost
 

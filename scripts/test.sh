@@ -108,6 +108,7 @@ ssh "${ssh_opts[@]}" tester@127.0.0.1 true
 
 "${images[@]}" render "$image" "$target" --workdir "$workdir"
 rm -f -- "$out"/audit/*.json
+verify=0
 # The VM gets its own name, with its connection settings as host variables: named 127.0.0.1, Ansible
 # would take it for the control node, and a task delegated to localhost (the test report) would run
 # on the VM; as extra variables, the settings would reach localhost too.
@@ -136,11 +137,15 @@ ANSIBLE_CONFIG="$repo/ansible.cfg" ansible-playbook \
 	-e verify_audit_binary="$("${images[@]}" audit-binary "$image")" \
 	-e verify_audit_output="$out/audit/" \
 	-e verify_tests_output="$out/tests/" \
-	"$repo/ansible/verify.yml"
+	-e verify_score_content="$("${images[@]}" score-content)" \
+	-e verify_score_output="$out/score/" \
+	"$repo/ansible/verify.yml" || verify=$?
 
+# The gate runs whichever report failed, so its summary is written and published either way.
 report=$(find "$out/audit" -maxdepth 1 -name '*.json' -print -quit)
 [[ -n $report ]] || {
 	echo "test.sh: the audit wrote no report" >&2
 	exit 1
 }
 "${images[@]}" gate "$image" "$target" "$report" --summary "$out/audit/summary.md"
+exit "${verify:-0}"

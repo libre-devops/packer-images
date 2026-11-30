@@ -2,10 +2,12 @@
 name: Image
 
 # Reusable: build one image for one target, boot it as a new VM, check it and
-# run the CIS audit gate. A role image's job builds its base image first, in
-# the same job, because it starts from the base's finished disk. Each image has its own workflow that calls this one,
-# so every image has its own pipeline, triggers and history, and the steps are
-# defined once. Every step is the just recipe a local run would use.
+# run the CIS audit gate, and on main publish the results to the results
+# branch. A role image's job builds its base image first, in the same job,
+# because it starts from the base's finished disk. Each image has its own
+# workflow that calls this one, so every image has its own pipeline, triggers
+# and history, and the steps are defined once. Every step is the just recipe a
+# local run would use.
 
 on:
   workflow_call:
@@ -89,7 +91,7 @@ jobs:
           TARGET: ${{ inputs.target }}
         run: uvx --from "rust-just==${JUST_VERSION}" just report "$IMAGE" "$TARGET"
 
-      - name: Keep the build record, audit report and tool test report
+      - name: Keep the build record, the CIS audit and score, and the tool test report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -99,6 +101,43 @@ jobs:
             output/${{ inputs.image }}/${{ inputs.target }}/*.sha256
             output/${{ inputs.image }}/${{ inputs.target }}/hardening.yml
             output/${{ inputs.image }}/${{ inputs.target }}/audit/
+            output/${{ inputs.image }}/${{ inputs.target }}/score/
             output/${{ inputs.image }}/${{ inputs.target }}/tests/
           if-no-files-found: ignore
           retention-days: 90
+
+  # Publishes main's results to the results branch, which the README's CIS score badges read. A job
+  # of its own, so the build, which runs Packer plugins, lockdown roles and the tools' installers,
+  # never holds a token that can write to the repository. A pull request's results are not
+  # published, as they would replace main's with a change not yet merged, nor a cancelled run's.
+  publish:
+    name: Publish the results (${{ inputs.image }}, ${{ inputs.target }})
+    needs: build
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      contents: write # to commit the results to the results branch
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+
+      - name: Fetch the build record and the reports
+        # A run that stopped before the build finished keeps no artifact, and has nothing to publish.
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.image }}-${{ inputs.target }}-report
+          path: output/${{ inputs.image }}/${{ inputs.target }}
+
+      - name: Publish the results
+        env:
+          IMAGE: ${{ inputs.image }}
+          TARGET: ${{ inputs.target }}
+          GH_TOKEN: ${{ github.token }}
+        run: uvx --from "rust-just==${JUST_VERSION}" just publish "$IMAGE" "$TARGET"

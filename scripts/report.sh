@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# Publishes an image's test results. The report of the tools' own tests comes from
-# ansible-role-test-results-report, which in GitHub Actions puts its Markdown in the job's summary
-# itself; its HTML page, JSON and JUnit go in the workflow's artifact. This adds the CIS audit
-# gate's summary beside it, so every run's page shows both, and prints both for a local run.
+# Publishes an image's test results. Three reports come from ansible-role-test-results-report: the
+# CIS audit (audit/report/), the independent CIS score (score/report/) and the tools' own tests
+# (tests/). In GitHub Actions it puts each one's Markdown in the job's summary itself; their HTML
+# pages, JSON and JUnit go in the workflow's artifact. This adds the CIS audit gate's summary beside
+# them, so every run's page shows it too, and for a local run prints the gate's summary, the score
+# and the tools' tests, and where each HTML page is.
 #
 # Usage: scripts/report.sh <image> [target]
 #
-# Reads output/<image>/<target>/audit/summary.md and output/<image>/<target>/tests/test-results.md,
-# whichever exist, after `just test` or `just azure-smoke`.
+# Reads output/<image>/<target>/, whichever reports exist, after `just test` or `just azure-smoke`.
 
 set -euo pipefail
 
@@ -17,6 +18,7 @@ target=${2:-qemu}
 repo=$(cd -- "$(dirname -- "$0")/.." && pwd)
 out="$repo/output/$image/$target"
 audit="$out/audit/summary.md"
+score="$out/score/report/test-results.md"
 tests="$out/tests/test-results.md"
 
 if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then
@@ -28,15 +30,18 @@ if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then
 fi
 
 found=0
-for file in "$audit" "$tests"; do
+for file in "$audit" "$score" "$tests"; do
 	[[ -s $file ]] || continue
 	cat -- "$file"
 	printf '\n'
 	found=1
 done
 if ((found == 0)); then
-	printf '## Results: %s (%s)\n\nNo audit summary or test report: the run stopped before the test.\n' "$image" "$target"
+	printf '## Results: %s (%s)\n\nNo audit summary or report: the run stopped before the test.\n' "$image" "$target"
 fi
-if [[ -s $out/tests/test-results.html ]]; then
-	printf 'The tools'"'"' test report, to open in a browser: %s\n' "$out/tests/test-results.html"
-fi
+for page in "CIS audit:$out/audit/report/test-results.html" "CIS score:$out/score/report/test-results.html" \
+	"Tools' tests:$out/tests/test-results.html"; do
+	if [[ -s ${page#*:} ]]; then
+		printf '%s, to open in a browser: %s\n' "${page%%:*}" "${page#*:}"
+	fi
+done

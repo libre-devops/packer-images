@@ -71,7 +71,7 @@
     ansible_become_password: "{{ azure_admin_password }}"
   no_log: true
 
-- name: Make the directories for the audit and the test reports
+- name: Make the directories for the audit, the score and the test reports
   ansible.builtin.file:
     path: "{{ item }}"
     state: directory
@@ -79,6 +79,7 @@
   loop:
     - "{{ azure_output }}/audit"
     - "{{ azure_output }}/tests"
+    - "{{ azure_output }}/score"
 
 - name: Find an earlier run's audit reports
   ansible.builtin.find:

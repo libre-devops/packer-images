@@ -1,0 +1,10 @@
+---
+# Fail the test VM if a report failed: the CIS score and the tools' tests, whose report role does
+# not fail the play itself, so every report is written first. The audit's gate judges the audit.
+- name: Check every report passed
+  ansible.builtin.assert:
+    that: verify_report_verdicts | default({}) | dict2items | rejectattr('value', 'equalto', 'passed') | list | length == 0
+    fail_msg: >-
+      Failed: {{ verify_report_verdicts | dict2items | rejectattr('value', 'equalto', 'passed') | map(attribute='key') | join(', ') }}.
+      The reports are under output/{{ image_name | default('<image>') }}/{{ image_target }}.
+    quiet: true

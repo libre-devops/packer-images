@@ -19,3 +19,19 @@ test_roles:
     # renovate: datasource=github-tags depName=libre-devops/ansible-role-test-results-report
     version: 1.0.1
     commit: f159588edc097321ebc7abe2f845ee787cf4c608
+
+# The independent CIS score (docs/score.md): ComplianceAsCode's SCAP Security Guide, whose
+# release archive carries the built datastreams, scored with OpenSCAP from each distribution's
+# packages on the throwaway test VM, never in an image. Pinned to the archive's SHA-256, checked
+# against the release's SHA-512 file and GitHub's digest; `just pin-tools` updates it after a bump.
+# Each distribution the test VMs run (Ansible's distribution fact and major version) has its SSG
+# product and the profiles for CIS Level 1 and Level 2 Server, which follow RHEL 9 v2.0.0 and
+# Ubuntu 24.04 v1.0.0, the benchmarks the lockdown roles apply.
+score:
+  # renovate: datasource=github-releases depName=ComplianceAsCode/content extractVersion=^v(?<version>.+)$
+  ssg: 0.1.82
+  ssg_sha256: 765e84bdce7f9055f9b9c2dd0ee2b713d4255f8eec94eac6d35ea4973c28919c
+  products:
+    AlmaLinux-9: {product: almalinux9, level1: cis_server_l1, level2: cis}
+    RedHat-9: {product: rhel9, level1: cis_server_l1, level2: cis}
+    Ubuntu-24: {product: ubuntu2404, level1: cis_level1_server, level2: cis_level2_server}
