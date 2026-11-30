@@ -59,6 +59,10 @@ settings:
     value: false
     exception: EX-008
 
+  - var: rhel9cis_rule_5_4_1_6
+    value: false
+    exception: EX-020
+
 # CIS 4.2.1 asks the firewall to allow only the services the system needs,
 # and the role only reports on it. The harden step makes the default zone
 # allow exactly these: SSH, and DHCPv6 replies because IPv6 stays enabled.

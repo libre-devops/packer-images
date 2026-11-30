@@ -396,3 +396,34 @@ exceptions:
     decided_by: Craig Thacker
     decided_on: 2026-11-29
     review_by: 2027-05-29
+
+  - id: EX-020
+    title: Future password change check depends on the day of the week
+    kind: false-positive
+    risk: low
+    status: active
+    controls:
+      rhel-9: [5.4.1.6]
+    reason: >-
+      RHEL9-CIS-Audit (commit 82a1ab34d5e1) compares each account's last
+      password change with today as text, `[[ "$(chage ...)" > "$(date)" ]]`,
+      not as dates. Under a UTF-8 locale bash sorts by collation, which skips
+      the leading space, so the month name ("Nov") is compared with the day's
+      name ("Mon"): every account fails on some days and passes on others,
+      whatever its dates. Found on Monday 30 November 2026, when the Azure
+      smoke test failed all 13 accounts; the weekly QEMU run, on Sundays, had
+      always passed. UBUNTU24-CIS-Audit compares epoch seconds and is right.
+      The gate fails an exception whose control passes, so an entry alone
+      would fail the build on the days the check passes, and the profile
+      switches the rule off, which the audit then skips.
+    mitigation: >-
+      The test checks the control itself on every image (ansible/verify.yml):
+      no account in /etc/shadow may have a last change after today. Switching
+      the rule off also drops the role's fix, `passwd --expire` on any such
+      account, which can only fire at build time, when the build itself has
+      just created the accounts; a future date then means a wrong build clock,
+      and failing the test is the better outcome. Retire this entry when the
+      audit compares dates.
+    decided_by: Craig Thacker
+    decided_on: 2026-11-30
+    review_by: 2027-05-30

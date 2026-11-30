@@ -64,6 +64,48 @@
         quiet: true
       loop: [/tmp, /home, /var, /var/tmp, /var/log, /var/log/audit]
 
+    # On Azure, chrony keeps time from the Hyper-V host's PTP clock (ansible/azure/time.yml), since
+    # Hyper-V sets the clock only at boot and after host maintenance. chrony polls it every 8
+    # seconds, so selects it ('#*') within a minute or two of boot.
+    - name: Wait for chrony to select the Azure host's clock
+      when: image_target == 'azure-arm'
+      ansible.builtin.command: chronyc -n sources
+      register: verify_chrony_sources
+      changed_when: false
+      until: verify_chrony_sources.stdout is search('(?m)^#\*\s+PHC')
+      retries: 18
+      delay: 10
+
+    - name: Wait for the system to report the clock synchronised
+      when: image_target == 'azure-arm'
+      ansible.builtin.command: timedatectl show --property=NTPSynchronized --value
+      register: verify_clock_synchronised
+      changed_when: false
+      until: verify_clock_synchronised.stdout == 'yes'
+      retries: 18
+      delay: 10
+
+    # CIS 5.4.1.6, on every image: RHEL9-CIS-Audit's check compares dates as text and passes or
+    # fails by the day of the week, so rhel-9 switches it off (EX-020). /etc/shadow keeps each
+    # account's last password change as days since 1970, UTC.
+    - name: List accounts whose last password change is in the future
+      ansible.builtin.command:
+        argv:
+          - awk
+          - "-F:"
+          - -v
+          - "today={{ (ansible_facts.date_time.epoch | int) // 86400 }}"
+          - '$3 ~ /^[0-9]+$/ && $3 + 0 > today + 0 { print $1 }'
+          - /etc/shadow
+      register: verify_future_password_changes
+      changed_when: false
+
+    - name: Check no account's last password change is in the future
+      ansible.builtin.assert:
+        that: verify_future_password_changes.stdout_lines | length == 0
+        fail_msg: "Last password change after today: {{ verify_future_password_changes.stdout_lines }}"
+        quiet: true
+
     # The first boot unit runs after cloud-init, at idle priority, so it can
     # still be working. The audit checks the database it writes.
     - name: Wait for AIDE to make this VM's database

@@ -66,11 +66,12 @@
         state: info
       register: base_cis_disk_info
 
-    - name: Read the OS disk's partition devices
-      ansible.builtin.command:
-        argv: [lsblk, --noheadings, --raw, --paths, --output, "PARTN,NAME", "{{ base_cis_disk }}"]
-      register: base_cis_partition_devices
-      changed_when: false
+    # The kernel names a partition after its disk and number, with a p between them when the disk's
+    # name ends in a digit (/dev/sda4, /dev/nvme0n1p4). lsblk's PARTN column says the same, but
+    # RHEL 9's util-linux (2.37) predates it.
+    - name: Note how the OS disk's partitions are named
+      ansible.builtin.set_fact:
+        base_cis_partition_prefix: "{{ base_cis_disk ~ ('p' if base_cis_disk is match('.*[0-9]$') else '') }}"
 
     - name: Read the physical volumes
       ansible.builtin.command:
@@ -78,7 +79,7 @@
       register: base_cis_pvs
       changed_when: false
 
-    # lsblk prints "<number> <device>" for each partition; pvs prints "<device>,<volume group>".
+    # pvs prints "<device>,<volume group>" for each physical volume.
     - name: Note the last partition and the free space after it
       ansible.builtin.set_fact:
         base_cis_last: "{{ base_cis_disk_info.partitions | sort(attribute='end') | last }}"
@@ -86,8 +87,19 @@
 
     - name: Note the last partition's device
       ansible.builtin.set_fact:
-        base_cis_last_device: >-
-          {{ (base_cis_partition_devices.stdout_lines | map('trim') | select('match', '^' ~ base_cis_last.num ~ ' ') | first).split(' ')[-1] }}
+        base_cis_last_device: "{{ base_cis_partition_prefix ~ base_cis_last.num }}"
+
+    # A wrong name would find no volume group and take the new partition path below.
+    - name: Look for the last partition's device
+      ansible.builtin.stat:
+        path: "{{ base_cis_last_device }}"
+      register: base_cis_last_stat
+
+    - name: Check the last partition's device exists
+      ansible.builtin.assert:
+        that: base_cis_last_stat.stat.exists and base_cis_last_stat.stat.isblk
+        fail_msg: "{{ base_cis_last_device }}, partition {{ base_cis_last.num }} of {{ base_cis_disk }}, is not a block device"
+        quiet: true
 
     - name: Note the last partition's volume group, if it is a physical volume
       ansible.builtin.set_fact:
@@ -150,18 +162,10 @@
           ansible.builtin.command: udevadm settle
           changed_when: false
 
-        - name: Find the partition's device
-          ansible.builtin.command:
-            argv: [lsblk, --noheadings, --raw, --paths, --output, "PARTN,NAME", "{{ base_cis_disk }}"]
-          register: base_cis_new_devices
-          changed_when: false
-
         - name: Make the volume group on the partition
           community.general.lvg:
             vg: "{{ base_cis_volume_group }}"
-            pvs: >-
-              {{ (base_cis_new_devices.stdout_lines | map('trim') | select('match', '^' ~ base_cis_new_number ~ ' ')
-                  | first).split(' ')[1] }}
+            pvs: "{{ base_cis_partition_prefix ~ base_cis_new_number }}"
 
         - name: Use the new volume group
           ansible.builtin.set_fact:

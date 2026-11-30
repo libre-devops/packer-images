@@ -12,6 +12,9 @@ minsources 1
 
 driftfile /var/lib/chrony/drift
 makestep 1.0 3
+# As RHEL's own chrony.conf: the kernel copies the time to the RTC, and only with this does chronyd
+# tell the kernel the clock is synchronised, which timedatectl reports.
+rtcsync
 keyfile /etc/chrony.keys
 leapsectz right/UTC
 logdir /var/log/chrony
