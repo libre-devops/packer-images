@@ -635,13 +635,13 @@ Ubuntu 24.04 (x86_64), kernel 6.8.0-151-generic.
 
 | Property | Value |
 |---|---|
-| commit | f3f15233a7cb |
+| commit | 0fd24d0002d5 |
 | content | SCAP Security Guide 0.1.82 |
 | gate | CIS Level 1 Server at least 85%, raw |
 | image | ubuntu-24.04 |
-| run | https://github.com/libre-devops/packer-images/actions/runs/46491925543 |
+| run | https://github.com/libre-devops/packer-images/actions/runs/46521196451 |
 | target | qemu |
 
 ---
 
-Generated 2026-11-30T19:41:12Z by libre_devops.test_results_report. Outcomes: **Failed** and **Error** count against the verdict; Warning is a failure below the severity threshold; Waived is a failure a waiver accepts; Skipped did not run. The JSON report has every field.
+Generated 2026-11-30T22:10:19Z by libre_devops.test_results_report. Outcomes: **Failed** and **Error** count against the verdict; Warning is a failure below the severity threshold; Waived is a failure a waiver accepts; Skipped did not run. The JSON report has every field.

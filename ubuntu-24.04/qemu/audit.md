@@ -59,7 +59,7 @@ Ubuntu 24.04 (x86_64), kernel 6.8.0-151-generic.
 | audit | UBUNTU24-CIS-Audit 4eb9eb9e6d39 |
 | benchmark | CIS UBUNTU24 1.0.0 |
 | exceptions | exceptions.yml, as waivers: the gate also checks review dates and accepted findings |
-| goss checks | Count: 589, Failed: 8, Skipped: 1, Duration: 1.179s |
+| goss checks | Count: 589, Failed: 8, Skipped: 1, Duration: 1.401s |
 
 | Check | Severity | Outcome | Detail | Metrics |
 |---|---|---|---|---|
@@ -285,11 +285,11 @@ Ubuntu 24.04 (x86_64), kernel 6.8.0-151-generic.
 
 | Property | Value |
 |---|---|
-| commit | f3f15233a7cb |
+| commit | 0fd24d0002d5 |
 | image | ubuntu-24.04 |
-| run | https://github.com/libre-devops/packer-images/actions/runs/46491925543 |
+| run | https://github.com/libre-devops/packer-images/actions/runs/46521196451 |
 | target | qemu |
 
 ---
 
-Generated 2026-11-30T19:40:13Z by libre_devops.test_results_report. Outcomes: **Failed** and **Error** count against the verdict; Warning is a failure below the severity threshold; Waived is a failure a waiver accepts; Skipped did not run. The JSON report has every field.
+Generated 2026-11-30T22:09:02Z by libre_devops.test_results_report. Outcomes: **Failed** and **Error** count against the verdict; Warning is a failure below the severity threshold; Waived is a failure a waiver accepts; Skipped did not run. The JSON report has every field.
