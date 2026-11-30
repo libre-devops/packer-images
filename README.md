@@ -6,3 +6,4 @@ The latest results of each image's pipeline on `main`, which CI commits here wit
 |---|---|---:|---:|---|---|---|---|
 | [gitlab-runner-rhel-9](gitlab-runner-rhel-9/qemu) | qemu | 89.7% | 73.6% | Passed |  | 30 November 2026 | [`f3f15233a7cb`](https://github.com/libre-devops/packer-images/commit/f3f15233a7cb) |
 | [gitlab-runner-ubuntu-24.04](gitlab-runner-ubuntu-24.04/qemu) | qemu | 88.7% | 85.5% | Passed |  | 30 November 2026 | [`f3f15233a7cb`](https://github.com/libre-devops/packer-images/commit/f3f15233a7cb) |
+| [ubuntu-24.04](ubuntu-24.04/qemu) | qemu | 88.7% | 85.5% | Passed |  | 30 November 2026 | [`f3f15233a7cb`](https://github.com/libre-devops/packer-images/commit/f3f15233a7cb) |
