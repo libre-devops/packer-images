@@ -2,4 +2,6 @@
 
 The latest results of each image's pipeline on `main`, which CI commits here with [`scripts/publish.sh`](https://github.com/libre-devops/packer-images/blob/main/scripts/publish.sh) after every run that gets as far as the CIS score. Nothing here is edited by hand. Each image's page has its reports, and each run's artifact keeps the HTML pages, JSON and JUnit for 90 days.
 
-No results yet.
+| Image | Target | CIS Level 1 Server | CIS Level 2 Server | CIS audit gate | Tools' tests | Measured | Commit |
+|---|---|---:|---:|---|---|---|---|
+| [gitlab-runner-ubuntu-24.04](gitlab-runner-ubuntu-24.04/qemu) | qemu | 88.7% | 85.5% | Passed |  | 30 November 2026 | [`f3f15233a7cb`](https://github.com/libre-devops/packer-images/commit/f3f15233a7cb) |
