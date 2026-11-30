@@ -1,0 +1,14 @@
+# azdo-agent-rhel-9 (qemu)
+
+The latest results from this image's pipeline on `main`, which CI publishes after each run. Measured on 30 November 2026, 19:43 UTC, from commit [`f3f15233a7cb`](https://github.com/libre-devops/packer-images/commit/f3f15233a7cb) in [this run](https://github.com/libre-devops/packer-images/actions/runs/46491924683), whose artifact keeps the HTML pages, JSON and JUnit for 90 days.
+
+| Result | Outcome |
+|---|---|
+| CIS Level 1 Server score | **89.7%** (243 of 271 rules), at least 85% needed: passed |
+| CIS Level 2 Server score | **73.6%** (270 of 367 rules), reported only |
+| CIS audit gate | Passed |
+
+The scores are OpenSCAP's, with SCAP Security Guide 0.1.82, against the CIS AlmaLinux OS 9 Benchmark: the rules passed out of those passed and failed, counting a rule with an exception as failed ([how the score works](https://github.com/libre-devops/packer-images/blob/main/docs/score.md)).
+
+- [The CIS score's report](score.md)
+- [The CIS audit](audit.md): the gate's summary, then the report
