@@ -1,9 +1,9 @@
 {
   "image": "azdo-agent-rhel-9",
   "target": "qemu",
-  "commit": "f3f15233a7cb",
-  "run": "https://github.com/libre-devops/packer-images/actions/runs/46491924683",
-  "measured": "2026-11-30T19:43:28Z",
+  "commit": "0fd24d0002d5",
+  "run": "https://github.com/libre-devops/packer-images/actions/runs/46521196730",
+  "measured": "2026-11-30T22:10:56Z",
   "content": "SCAP Security Guide 0.1.82",
   "scores": [
     {
