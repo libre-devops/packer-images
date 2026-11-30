@@ -1,0 +1,282 @@
+---
+# The separate volumes CIS asks for, on the azure-arm target (docs/azure.md). Marketplace images
+# keep most paths on the root filesystem, so each CIS path that is not already its own mount gets a
+# logical volume: its contents are copied across (leaving out any child path that gets a volume of
+# its own), it goes in /etc/fstab, and the system reboots onto it. The lockdown role then sets the
+# mount options, as on the QEMU target, whose installer makes the same volumes. Sizes match the
+# installers' layouts and can be overridden (base_cis_volumes).
+#
+# The volumes go on the OS disk, never a data disk: Terraform's azurerm_linux_virtual_machine
+# cannot make a VM from an image that carries one (found on 29 November 2026). The source makes the
+# OS disk bigger than the Marketplace image's (azure.yml os_disk_size_gb), and the volumes take the
+# free space at its end: the LVM partition an LVM image already has (Red Hat's) grows into it, or a
+# new partition gets a volume group of its own (Canonical's image, whose build VM is told not to
+# grow its root partition first).
+
+- name: Find which CIS paths are already separate mounts
+  ansible.builtin.command: findmnt --noheadings --output TARGET --list
+  register: base_cis_mounts
+  changed_when: false
+
+- name: Choose the volumes to carve
+  ansible.builtin.set_fact:
+    base_cis_carve: >-
+      {{ base_cis_volumes | rejectattr('path', 'in', base_cis_mounts.stdout_lines) | sort(attribute='path') | list }}
+
+- name: Carve the volumes
+  when: base_cis_carve | length > 0
+  vars:
+    # Every size in base_cis_volumes is in GiB ("2g").
+    base_cis_needed_mib: "{{ base_cis_carve | map(attribute='size') | map('regex_replace', '[gG]$', '') | map('int') | sum * 1024 }}"
+  block:
+    - name: Install the volume tools
+      ansible.builtin.package:
+        name: "{{ ['lvm2', 'rsync', 'parted'] + (['cloud-utils-growpart'] if ansible_facts['os_family'] == 'RedHat' else ['cloud-guest-utils']) }}"
+        state: present
+      register: base_cis_tools
+      until: base_cis_tools is succeeded
+      retries: 5
+      delay: 30
+
+    # Azure's udev rules name the OS disk: azure-vm-utils' in newer images, walinuxagent's in older.
+    - name: Find the OS disk
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      register: base_cis_os_disk_paths
+      loop:
+        - /dev/disk/azure/os
+        - /dev/disk/azure/root
+
+    - name: Check the OS disk was found
+      ansible.builtin.assert:
+        that: base_cis_os_disk_paths.results | selectattr('stat.exists') | list | length > 0
+        fail_msg: "Neither /dev/disk/azure/os nor /dev/disk/azure/root exists, so the OS disk cannot be found"
+        quiet: true
+
+    - name: Note the OS disk's device
+      ansible.builtin.set_fact:
+        base_cis_disk: >-
+          {{ (base_cis_os_disk_paths.results | selectattr('stat.exists') | first).stat.lnk_source
+             | default((base_cis_os_disk_paths.results | selectattr('stat.exists') | first).item, true) }}
+
+    - name: Read the OS disk's partitions
+      community.general.parted:
+        device: "{{ base_cis_disk }}"
+        unit: MiB
+        state: info
+      register: base_cis_disk_info
+
+    - name: Read the OS disk's partition devices
+      ansible.builtin.command:
+        argv: [lsblk, --noheadings, --raw, --paths, --output, "PARTN,NAME", "{{ base_cis_disk }}"]
+      register: base_cis_partition_devices
+      changed_when: false
+
+    - name: Read the physical volumes
+      ansible.builtin.command:
+        argv: [pvs, --noheadings, --separator, ",", --options, "pv_name,vg_name"]
+      register: base_cis_pvs
+      changed_when: false
+
+    # lsblk prints "<number> <device>" for each partition; pvs prints "<device>,<volume group>".
+    - name: Note the last partition and the free space after it
+      ansible.builtin.set_fact:
+        base_cis_last: "{{ base_cis_disk_info.partitions | sort(attribute='end') | last }}"
+        base_cis_free_mib: "{{ (base_cis_disk_info.disk.size - (base_cis_disk_info.partitions | map(attribute='end') | max)) | int }}"
+
+    - name: Note the last partition's device
+      ansible.builtin.set_fact:
+        base_cis_last_device: >-
+          {{ (base_cis_partition_devices.stdout_lines | map('trim') | select('match', '^' ~ base_cis_last.num ~ ' ') | first).split(' ')[-1] }}
+
+    - name: Note the last partition's volume group, if it is a physical volume
+      ansible.builtin.set_fact:
+        base_cis_last_vg: >-
+          {{ base_cis_pvs.stdout_lines | map('trim') | select('match', '^' ~ (base_cis_last_device | regex_escape) ~ ',')
+             | map('regex_replace', '^[^,]*,', '') | first | default('') }}
+
+    # Red Hat's LVM image: grow its LVM partition into the free space, and use its volume group.
+    # growpart says NOCHANGE, with exit code 1, when cloud-init has already grown it.
+    - name: Grow the image's LVM partition into the free space
+      when: base_cis_last_vg | length > 0
+      block:
+        - name: Grow the LVM partition
+          ansible.builtin.command:
+            argv: [growpart, "{{ base_cis_disk }}", "{{ base_cis_last.num }}"]
+          register: base_cis_growpart
+          changed_when: base_cis_growpart.rc == 0
+          failed_when: base_cis_growpart.rc != 0 and 'NOCHANGE' not in base_cis_growpart.stdout
+
+        - name: Grow the physical volume
+          ansible.builtin.command:
+            argv: [pvresize, "{{ base_cis_last_device }}"]
+          changed_when: true
+
+        - name: Use the image's volume group
+          ansible.builtin.set_fact:
+            base_cis_vg: "{{ base_cis_last_vg }}"
+
+    # Canonical's image: a new partition in the free space, with a volume group of its own. Only
+    # on GPT, which every generation 2 image has, so parted cannot be asked to relabel the disk.
+    - name: Make a partition for the volumes in the free space
+      when: base_cis_last_vg | length == 0
+      vars:
+        base_cis_new_number: "{{ range(1, 129) | difference(base_cis_disk_info.partitions | map(attribute='num')) | first }}"
+        # The next whole MiB after the last partition, and one more, so parted has an aligned start.
+        base_cis_new_start: "{{ ((base_cis_last.end | float) | round(0, 'ceil') | int) + 1 }}"
+      block:
+        - name: Check there is room for the volumes on a GPT disk
+          ansible.builtin.assert:
+            that:
+              - base_cis_disk_info.disk.table == 'gpt'
+              - base_cis_free_mib | int >= base_cis_needed_mib | int
+            fail_msg: >-
+              The OS disk ({{ base_cis_disk_info.disk.table }}) has {{ base_cis_free_mib }} MiB free after its
+              last partition, and the volumes for {{ base_cis_carve | map(attribute='path') | join(', ') }} need
+              {{ base_cis_needed_mib }} MiB: raise os_disk_size_gb in azure.yml.
+            quiet: true
+
+        - name: Make the partition
+          community.general.parted:
+            device: "{{ base_cis_disk }}"
+            label: gpt
+            number: "{{ base_cis_new_number }}"
+            part_start: "{{ base_cis_new_start }}MiB"
+            part_end: "100%"
+            flags: [lvm]
+            state: present
+
+        - name: Wait for the partition's device
+          ansible.builtin.command: udevadm settle
+          changed_when: false
+
+        - name: Find the partition's device
+          ansible.builtin.command:
+            argv: [lsblk, --noheadings, --raw, --paths, --output, "PARTN,NAME", "{{ base_cis_disk }}"]
+          register: base_cis_new_devices
+          changed_when: false
+
+        - name: Make the volume group on the partition
+          community.general.lvg:
+            vg: "{{ base_cis_volume_group }}"
+            pvs: >-
+              {{ (base_cis_new_devices.stdout_lines | map('trim') | select('match', '^' ~ base_cis_new_number ~ ' ')
+                  | first).split(' ')[1] }}
+
+        - name: Use the new volume group
+          ansible.builtin.set_fact:
+            base_cis_vg: "{{ base_cis_volume_group }}"
+
+    - name: Read the volume group's free space
+      ansible.builtin.command:
+        argv: [vgs, --noheadings, --units, m, --nosuffix, --options, vg_free, "{{ base_cis_vg }}"]
+      register: base_cis_vg_free
+      changed_when: false
+
+    - name: Check the volume group has room for the volumes
+      ansible.builtin.assert:
+        that: base_cis_vg_free.stdout | trim | float >= base_cis_needed_mib | float
+        fail_msg: >-
+          Volume group {{ base_cis_vg }} has {{ base_cis_vg_free.stdout | trim }} MiB free, and the volumes for
+          {{ base_cis_carve | map(attribute='path') | join(', ') }} need {{ base_cis_needed_mib }} MiB: raise
+          os_disk_size_gb in azure.yml.
+        quiet: true
+
+    - name: Make a logical volume for each path
+      community.general.lvol:
+        vg: "{{ base_cis_vg }}"
+        lv: "{{ item.name }}"
+        size: "{{ item.size }}"
+      loop: "{{ base_cis_carve }}"
+      loop_control:
+        label: "{{ item.path }}"
+
+    - name: Make the filesystems
+      community.general.filesystem:
+        dev: "/dev/{{ base_cis_vg }}/{{ item.name }}"
+        fstype: "{{ base_cis_fstype }}"
+      loop: "{{ base_cis_carve }}"
+      loop_control:
+        label: "{{ item.path }}"
+
+    - name: Look for each path
+      ansible.builtin.stat:
+        path: "{{ item.path }}"
+      loop: "{{ base_cis_carve }}"
+      loop_control:
+        label: "{{ item.path }}"
+      register: base_cis_path_stats
+
+    - name: Mount each new volume where its contents are staged
+      ansible.posix.mount:
+        src: "/dev/{{ base_cis_vg }}/{{ item.name }}"
+        path: "/mnt/cis/{{ item.name }}"
+        fstype: "{{ base_cis_fstype }}"
+        state: ephemeral
+      loop: "{{ base_cis_carve }}"
+      loop_control:
+        label: "{{ item.path }}"
+
+    # A marketplace image need not have every path yet: Canonical's has no /var/log/audit, as auditd
+    # is not installed (the lockdown roles install it only at CIS Level 2). Made before any copy, so
+    # the parent's volume has the mount point, or the VM would stop at boot mounting the child.
+    - name: Create any path the image does not have yet
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "{{ item.mode | default('0755') }}"
+      loop: "{{ base_cis_carve }}"
+      loop_control:
+        label: "{{ item.path }}"
+      when: item.path not in base_cis_existing_paths
+      vars:
+        base_cis_existing_paths: "{{ base_cis_path_stats.results | selectattr('stat.exists') | map(attribute='item.path') | list }}"
+
+    # -aAXH keeps owners, modes, ACLs, extended attributes (SELinux labels) and hard links. A child
+    # path with a volume of its own is copied into that volume instead, so it is left out here.
+    - name: Copy each path's contents onto its volume
+      ansible.builtin.command:
+        argv: "{{ ['rsync', '-aAXH', '--numeric-ids'] + base_cis_excludes + [item.path ~ '/', '/mnt/cis/' ~ item.name ~ '/'] }}"
+      vars:
+        # A child /var/log of /var becomes --exclude=/log/*, relative to the copy's root.
+        base_cis_excludes: >-
+          {{ base_cis_carve | map(attribute='path') | select('match', '^' ~ item.path ~ '/')
+             | map('regex_replace', '^' ~ item.path, '--exclude=') | map('regex_replace', '$', '/*') | list }}
+      loop: "{{ base_cis_carve }}"
+      loop_control:
+        label: "{{ item.path }}"
+      changed_when: true
+
+    - name: Unmount the staged volumes
+      ansible.posix.mount:
+        path: "/mnt/cis/{{ item.name }}"
+        state: unmounted
+      loop: "{{ base_cis_carve }}"
+      loop_control:
+        label: "{{ item.path }}"
+
+    - name: Mount each volume at its path from the next boot
+      ansible.posix.mount:
+        src: "/dev/{{ base_cis_vg }}/{{ item.name }}"
+        path: "{{ item.path }}"
+        fstype: "{{ base_cis_fstype }}"
+        opts: defaults
+        state: present
+      loop: "{{ base_cis_carve }}"
+      loop_control:
+        label: "{{ item.path }}"
+
+    - name: Reboot onto the new volumes
+      ansible.builtin.reboot:
+        reboot_timeout: 900
+
+    - name: Restore the SELinux labels on the new volumes
+      when: ansible_facts['selinux']['status'] | default('disabled') == 'enabled'
+      ansible.builtin.command:
+        argv: [restorecon, -R, -F, "{{ item.path }}"]
+      loop: "{{ base_cis_carve }}"
+      loop_control:
+        label: "{{ item.path }}"
+      changed_when: true

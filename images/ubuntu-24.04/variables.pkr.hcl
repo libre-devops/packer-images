@@ -4,12 +4,14 @@
 
 variable "iso_urls" {
   type        = list(string)
-  description = "Where to download the installer ISO from, tried in order. From image.yml."
+  default     = []
+  description = "Where to download the installer ISO from, tried in order. From image.yml; the qemu target only."
 }
 
 variable "iso_checksum" {
   type        = string
-  description = "The ISO's checksum, as sha256:<hex>. From image.yml."
+  default     = ""
+  description = "The ISO's checksum, as sha256:<hex>. From image.yml; the qemu target only."
 }
 
 variable "output_directory" {

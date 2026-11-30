@@ -1,0 +1,27 @@
+---
+# Settings for the azure-arm target only, merged over common.yml (a list here replaces the one in
+# common.yml). The base play carves the separate volumes CIS asks for at the end of the OS disk, so
+# no partition exceptions are needed (docs/azure.md).
+
+settings:
+  - var: ubtu24cis_ufw_allow_out_ports
+    value:
+      - {port: 53, proto: tcp}
+      - {port: 53, proto: udp}
+      - {port: 80, proto: tcp}
+      - {port: 123, proto: udp}
+      - {port: 443, proto: tcp}
+      - {port: 22, proto: tcp}
+      - {port: 32526, proto: tcp}
+    reason: >-
+      common.yml's list, with 32526/tcp added: the Azure guest agent reaches the host's wire server
+      (168.63.129.16) on that port for extensions, such as the Azure Monitor agent, and their
+      status. Its other traffic, the wire server on 80 and DNS on 53, is already allowed. The
+      firewall still denies every other port out.
+
+# common.yml's modules, with udf: Azure hands each VM its provisioning data (the admin password and
+# custom data) on a UDF disc, and with udf blocked cloud-init falls back to the instance metadata
+# service, which carries neither.
+filesystem_modules:
+  keep: [fat, isofs, overlay, udf]
+  exception: EX-002

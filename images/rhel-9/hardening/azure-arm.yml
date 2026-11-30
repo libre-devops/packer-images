@@ -1,0 +1,21 @@
+---
+# Settings for the azure-arm target only, merged over common.yml. The base play carves the separate
+# volumes CIS asks for that Red Hat's LVM image keeps on the root filesystem, so no partition
+# exceptions are needed (docs/azure.md).
+
+settings:
+  - var: rhel9cis_rule_2_3_2
+    value: false
+    exception: EX-019
+    reason: >-
+      2.3.2's template replaces chrony.conf with server lines only and minsources 2, which drops the
+      Azure host's PTP clock and stops chrony steering by it on a VM with no route to the servers.
+      The base play writes chrony.conf itself instead (ansible/azure/time.yml), with the servers this
+      control asks for, the host's clock and minsources 1, so the control is still met.
+
+# common.yml's modules, with udf: Azure hands each VM its provisioning data (the admin password and
+# custom data) on a UDF disc, and with udf blocked cloud-init falls back to the instance metadata
+# service, which carries neither.
+filesystem_modules:
+  keep: [fat, isofs, jbd2, overlay, udf]
+  exception: EX-002

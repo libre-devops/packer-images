@@ -1,0 +1,15 @@
+---
+# Method `role`: an Ansible role, pinned in the catalogue to a release tag and the commit it must
+# resolve to, which `just deps` fetches and checks. The catalogue entry's `vars` become the role's
+# variables. They stay set for the rest of the play, which touches nothing else, since every role's
+# variables carry its own prefix.
+- name: "Set the variables for {{ tool.name }}"
+  ansible.builtin.set_fact:
+    "{{ item.key }}": "{{ item.value }}"
+  loop: "{{ tool.role_vars | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+
+- name: "Install {{ tool.name }} with its role"
+  ansible.builtin.include_role:
+    name: "{{ tool.role_path }}"

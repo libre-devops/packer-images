@@ -68,7 +68,11 @@ exceptions:
       The image needs fat, which vfat uses, to mount the EFI system partition
       at every boot, isofs to read cloud-init seed disks (NoCloud and config
       drives), and overlay for podman's overlay storage driver, which every
-      container uses. RHEL 9 also keeps jbd2, which ext4 needs, because CIS
+      container uses. On Azure the image also keeps udf: the platform hands
+      each VM its provisioning data, the admin password and custom data among
+      it, on a UDF disc, and with udf blocked cloud-init falls back to the
+      instance metadata service, which carries neither (found on the first
+      Azure smoke test, 29 November 2026). RHEL 9 also keeps jbd2, which ext4 needs, because CIS
       counts ext4 as a standard filesystem and RHEL builds both as modules.
       The harden step blocks every other filesystem module the kernel ships,
       apart from those mounted and the ones CIS counts as standard (ext2, ext3,
@@ -78,7 +82,7 @@ exceptions:
       basis of most builds; its vfs driver needs no module but copies every
       layer in full, which is too slow and too large for CI.
     mitigation: >-
-      fat is mounted on every boot anyway, and isofs only parses discs
+      fat is mounted on every boot anyway, and isofs and udf only parse discs
       attached to the VM, which the platform controls. overlay is the
       filesystem the container engines use everywhere, and is loaded only
       when a container starts. Images built on this one that need another
@@ -87,7 +91,9 @@ exceptions:
       pattern: 'Kernel module: "([^"]+)" is not fully disabled'
       allowed:
         ubuntu-24.04: [fat, isofs, overlay]
+        ubuntu-24.04/azure-arm: [fat, isofs, overlay, udf]
         rhel-9: [fat, isofs, jbd2, overlay]
+        rhel-9/azure-arm: [fat, isofs, jbd2, overlay, udf]
     decided_by: Craig Thacker
     decided_on: 2026-11-13
     review_by: 2027-05-13
@@ -366,3 +372,27 @@ exceptions:
     decided_by: Craig Thacker
     decided_on: 2026-11-13
     review_by: 2027-05-13
+
+  - id: EX-019
+    title: chrony configured by the image on Azure, not by RHEL9-CIS's template
+    kind: deviation
+    risk: low
+    status: active
+    controls:
+      rhel-9/azure-arm: [2.3.2]
+    reason: >-
+      On Azure, chrony must keep time from the host's PTP clock, /dev/ptp_hyperv,
+      which needs no network. RHEL9-CIS 2.3.2 replaces /etc/chrony.conf with a
+      template that has only server lines and minsources 2, which drops that
+      clock and would stop chrony steering the clock at all on a VM with no
+      route to the time servers. So the azure-arm profile switches the rule off
+      and the base play writes chrony.conf itself (ansible/azure/time.yml).
+    mitigation: >-
+      The image's chrony.conf meets 2.3.2: it has a server line for every time
+      server (the role's defaults, or an organisation's, set by
+      base_time_servers), with the host's clock first and minsources 1. The
+      audit skips 2.3.2 once the rule is off, so the test checks the result:
+      chronyc sources shows the PHC0 source selected.
+    decided_by: Craig Thacker
+    decided_on: 2026-11-29
+    review_by: 2027-05-29

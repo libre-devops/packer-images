@@ -65,6 +65,10 @@ lint: deps
     packer fmt -check -recursive -diff images
     uv run --no-sync zizmor --offline .github/workflows
 
+# Unit test the build tooling (scripts/images.py): the catalogue, rendering, the Azure settings and the audit gate. No network, no VM.
+unit:
+    uv run --no-sync pytest -q tests
+
 # Check every image definition, hardening profile and exception, that the image READMEs are current, then `packer validate` each image.
 validate: tools deps
     {{ images }} validate
@@ -85,6 +89,22 @@ all image target="qemu": (build image target) (test image target)
 # Re-run the audit gate on the last test's report, for example after editing exceptions.yml.
 gate image target="qemu":
     {{ images }} gate '{{ image }}' '{{ target }}' "$(find 'output/{{ image }}/{{ target }}/audit' -maxdepth 1 -name '*.json' -print -quit)" --summary 'output/{{ image }}/{{ target }}/audit/summary.md'
+
+# Pin each golden image's Azure Marketplace base to its newest version: just pin-azure ubuntu-24.04. Needs `az login`.
+pin-azure *images: deps
+    {{ images }} pin-azure {{ images }}
+
+# Azure (docs/azure.md): make the run's resource group, gallery and image definitions. Needs `az login`.
+azure-gallery: deps
+    scripts/azure.sh gallery
+
+# Azure: boot a VM from an image's version in the run's gallery, check it and run the CIS audit gate: just azure-smoke ubuntu-24.04
+azure-smoke image: deps
+    scripts/azure.sh smoke '{{ image }}'
+
+# Azure: delete everything the run made, image versions included.
+azure-destroy:
+    scripts/azure.sh destroy
 
 # Scan the full git history for secrets, with the pinned gitleaks.
 secrets:

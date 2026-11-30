@@ -1,0 +1,114 @@
+---
+# Everything the run made: the image versions Packer published, any smoke test VM a KEEP=1 run
+# left, the gallery stack, and as a last resort whatever is left in the run's resource group.
+- name: Look for the run's gallery
+  ansible.builtin.stat:
+    path: "{{ azure_gallery_outputs }}"
+  register: azure_gallery_file
+
+# Packer published the versions, so Terraform does not know them, and a definition that still has
+# versions cannot be deleted.
+- name: Delete the image versions
+  when: azure_gallery_file.stat.exists
+  vars:
+    azure_gallery: "{{ lookup('ansible.builtin.file', azure_gallery_outputs) | from_json }}"
+  block:
+    - name: List each definition's versions
+      ansible.builtin.command:
+        argv:
+          - az
+          - sig
+          - image-version
+          - list
+          - --resource-group={{ azure_gallery.resource_group_name.value }}
+          - --gallery-name={{ azure_gallery.gallery_name.value }}
+          - --gallery-image-definition={{ item }}
+          - --query=[].id
+          - --output=tsv
+      # The stack's output maps each image to its definition's name; `list` takes the names.
+      loop: "{{ azure_gallery.image_definitions.value | list }}"
+      register: azure_versions
+      changed_when: false
+      # A definition, or the whole gallery, that is already gone has no versions.
+      failed_when: false
+
+    - name: Delete each version
+      ansible.builtin.command:
+        argv: [az, sig, image-version, delete, "--ids={{ item }}"]
+      loop: "{{ azure_versions.results | selectattr('rc', 'equalto', 0) | map(attribute='stdout_lines') | flatten }}"
+      register: azure_version_delete
+      changed_when: true
+      until: azure_version_delete is succeeded
+      retries: "{{ azure_retries }}"
+      delay: "{{ azure_delay }}"
+
+- name: Find the smoke tests' variables, one per VM still standing
+  ansible.builtin.find:
+    paths: "{{ azure_state_dir }}"
+    patterns: "smoke-*.tfvars.json"
+  register: azure_smoke_left
+
+- name: Destroy each smoke test VM still standing
+  ansible.builtin.include_tasks: smoke-down.yml
+  vars:
+    azure_workspace: "{{ item.path | basename | regex_replace('^smoke-(.*)\\.tfvars\\.json$', '\\1') }}"
+  loop: "{{ azure_smoke_left.files }}"
+  loop_control:
+    label: "{{ item.path | basename }}"
+
+- name: Look for the gallery's variables
+  ansible.builtin.stat:
+    path: "{{ azure_gallery_vars }}"
+  register: azure_gallery_vars_file
+
+- name: Destroy the gallery, its definitions and the resource group
+  community.general.terraform:
+    project_path: "{{ azure_gallery_stack }}"
+    state: absent
+    variables_files:
+      - "{{ azure_gallery_vars }}"
+    force_init: true
+    provider_upgrade: true
+  register: azure_gallery_down
+  until: azure_gallery_down is succeeded
+  retries: "{{ azure_retries }}"
+  delay: "{{ azure_delay }}"
+  when: azure_gallery_vars_file.stat.exists
+
+- name: Name the run's resource group
+  ansible.builtin.command:
+    argv: "{{ azure_images_py + ['azure-names', '--run-id', azure_run_id, '--name', 'resource_group_name'] }}"
+  register: azure_group
+  changed_when: false
+
+- name: Look for anything left in the run's resource group
+  ansible.builtin.command:
+    argv: [az, group, exists, "--name={{ azure_group.stdout | trim }}"]
+  register: azure_group_exists
+  changed_when: false
+  until: azure_group_exists is succeeded
+  retries: "{{ azure_retries }}"
+  delay: "{{ azure_delay }}"
+
+- name: Delete whatever is left in the run's resource group
+  ansible.builtin.command:
+    argv: [az, group, delete, "--name={{ azure_group.stdout | trim }}", --yes]
+  register: azure_group_delete
+  changed_when: true
+  until: azure_group_delete is succeeded
+  retries: "{{ azure_retries }}"
+  delay: "{{ azure_delay }}"
+  when: azure_group_exists.stdout | trim == 'true'
+
+- name: Forget the run
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - "{{ azure_gallery_outputs }}"
+    - "{{ azure_gallery_vars }}"
+    - "{{ azure_state_dir }}/run-id"
+
+- name: Say the run is gone
+  ansible.builtin.debug:
+    msg: "Run {{ azure_run_id }} destroyed"

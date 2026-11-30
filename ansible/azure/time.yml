@@ -1,0 +1,51 @@
+---
+# Time on the azure-arm target (docs/azure.md, and "On Azure, chrony must use the host's PTP clock"
+# in CLAUDE.md). Hyper-V only sets the clock at boot and after host maintenance, so chrony keeps it
+# from the host's PTP clock, which needs no network; the time servers stay as extra sources. systemd
+# 248 and later name the clock /dev/ptp_hyperv, never /dev/ptp0, which Accelerated Networking's
+# driver can take.
+
+- name: Install chrony
+  ansible.builtin.package:
+    name: chrony
+    state: present
+  register: base_time_chrony
+  until: base_time_chrony is succeeded
+  retries: 5
+  delay: 30
+
+# Debian family: UBUNTU24-CIS adds sources.d files and edits single lines, keeping chrony.conf and
+# its conf.d, so a drop-in survives the harden step. Canonical's Azure images may already have the
+# refclock; add it only if they do not.
+- name: Check whether chrony already uses the host's clock
+  when: ansible_facts['os_family'] == 'Debian'
+  ansible.builtin.command: grep -rqs ptp_hyperv /etc/chrony/chrony.conf /etc/chrony/conf.d
+  register: base_time_refclock
+  changed_when: false
+  failed_when: base_time_refclock.rc not in [0, 1, 2]
+
+- name: Use the host's clock
+  when:
+    - ansible_facts['os_family'] == 'Debian'
+    - base_time_refclock.rc != 0
+  ansible.builtin.copy:
+    dest: /etc/chrony/conf.d/azure-ptp-clock.conf
+    content: |
+      # The Azure host's clock (docs/azure.md), preferred over the network servers.
+      refclock PHC /dev/ptp_hyperv poll 3 dpoll -2 offset 0 stratum 2
+    owner: root
+    group: root
+    mode: "0644"
+
+# Red Hat family: RHEL9-CIS 2.3.2 replaces chrony.conf with a template that has only server lines and
+# minsources 2, which would drop the host's clock and stop chrony steering by it alone. The azure-arm
+# profile switches 2.3.2 off (hardening/azure-arm.yml), and this configuration meets it instead: the
+# servers the control asks for, the host's clock, and minsources 1.
+- name: Configure chrony with the host's clock and the time servers
+  when: ansible_facts['os_family'] == 'RedHat'
+  ansible.builtin.template:
+    src: azure-chrony.conf.j2
+    dest: /etc/chrony.conf
+    owner: root
+    group: root
+    mode: "0644"

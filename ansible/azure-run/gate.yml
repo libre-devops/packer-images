@@ -1,0 +1,23 @@
+---
+# After verify.yml: the audit's report, gated on the exception registry as the QEMU test's is.
+- name: Find the audit's report
+  ansible.builtin.find:
+    paths: "{{ azure_output }}/audit"
+    patterns: "*.json"
+  register: azure_reports
+
+- name: Check the audit wrote a report
+  ansible.builtin.assert:
+    that: azure_reports.matched == 1
+    fail_msg: "The audit wrote {{ azure_reports.matched }} reports to {{ azure_output }}/audit, not one"
+    quiet: true
+
+- name: Gate the audit on the exception registry
+  ansible.builtin.command:
+    argv: "{{ azure_images_py + ['gate', azure_image, 'azure-arm', azure_reports.files[0].path, '--summary', azure_output ~ '/audit/summary.md'] }}"
+  register: azure_gate
+  changed_when: false
+
+- name: Show the gate's verdict
+  ansible.builtin.debug:
+    msg: "{{ (azure_gate.stdout_lines + azure_gate.stderr_lines) | select | list }}"

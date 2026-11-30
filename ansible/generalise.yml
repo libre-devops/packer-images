@@ -122,3 +122,16 @@
         owner: root
         group: root
         mode: "0700"
+
+    # Packer has no shutdown command on azure-arm: it captures the VM after the
+    # provisioners, so the play runs the script itself, last. It removes the
+    # build account this session uses, which stays open until the task ends.
+    # Ansible unpacks the module it runs into $TMPDIR, by default /tmp, which the script empties, so
+    # the module would die before it could report (FileNotFoundError on its payload, found on 29
+    # November 2026). /run is not emptied, and as a tmpfs it is not captured.
+    - name: Finalise and deprovision the image for capture
+      when: image_target == 'azure-arm'
+      ansible.builtin.command: /usr/local/sbin/image-finalise
+      environment:
+        TMPDIR: /run
+      changed_when: true

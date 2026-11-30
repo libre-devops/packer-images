@@ -4,7 +4,7 @@
 # the generalisation, then runs the pinned audit through the lockdown role in
 # audit-only mode and fetches the report for the gate.
 - name: Verify the finished image
-  hosts: all
+  hosts: test_vms
   become: true
   gather_facts: true
   vars:
@@ -136,7 +136,7 @@
 # umask, mount options and user namespace limits are what break tools, and
 # only for other users.
 - name: Check the image's tools
-  hosts: all
+  hosts: test_vms
   become: false
   gather_facts: false
   tasks:
@@ -171,3 +171,31 @@
       loop: "{{ image_tools | selectattr('check', 'defined') | list }}"
       loop_control:
         label: "{{ item.name }}"
+
+# A third play, after the checks and the audit: each tool's own tests, the role its catalogue entry
+# names under `tests` (an installed role's checks, such as Defender for Endpoint's), then one report
+# for them all, written next to the audit's. As root, which test roles need. The report role fails
+# the play when a test that counts failed.
+- name: Run the tools' own tests
+  hosts: test_vms
+  become: true
+  gather_facts: true
+  vars:
+    verify_tested: "{{ image_tools | selectattr('tests', 'defined') | list }}"
+  tasks:
+    - name: Run and report the tests
+      when: verify_tested | length > 0
+      block:
+        - name: Run each tool's tests
+          ansible.builtin.include_tasks: tools/tests.yml
+          loop: "{{ verify_tested }}"
+          loop_control:
+            loop_var: tool
+            label: "{{ tool.name }}"
+
+        - name: Report the tests
+          ansible.builtin.include_role:
+            name: "{{ image_test_report_role }}"
+          vars:
+            test_results_report_dir: "{{ verify_tests_output }}"
+            test_results_report_title: "Tests of the tools in the image"

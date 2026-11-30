@@ -6,6 +6,8 @@ ignore: |
   .cache/
   .venv/
   output/
+  # Modules Terraform downloads.
+  terraform/**/.terraform/
 
 rules:
   comments:

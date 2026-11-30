@@ -1,0 +1,8 @@
+#cloud-config
+# Custom data for the azure-arm build VM only (azure.pkr.hcl, custom_data_file), never part of the
+# image: cloud-init's clean at the end removes what it kept. The OS disk is bigger than Canonical's
+# image, and the base play carves the volumes CIS asks for in the free space at its end
+# (ansible/azure/cis_volumes.yml), so the root partition must not grow into it first.
+growpart:
+  mode: "off"
+resize_rootfs: false

@@ -40,6 +40,11 @@ for ((attempt = 1; ; attempt++)); do
 	# Packer refuses to write over an earlier build, or a failed attempt.
 	rm -rf -- "$out"
 	mkdir -p -- "$(dirname -- "$out")"
+	# The qemu builder makes its output directory, and refuses one that exists. The azure-arm builder
+	# writes none, so the manifest post-processor needs it made (found on 29 November 2026).
+	if [[ $target != qemu ]]; then
+		mkdir -p -- "$out"
+	fi
 	status=0
 	packer build \
 		-only="$image.$target.image" \

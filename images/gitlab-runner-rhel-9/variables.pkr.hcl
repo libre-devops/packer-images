@@ -3,10 +3,12 @@
 # site-specific. Override the hardware settings with PKR_VAR_<name>.
 variable "base_image" {
   type        = string
+  default     = ""
   description = "The base image's finished qcow2, from its own build."
 }
 variable "base_image_checksum" {
   type        = string
+  default     = ""
   description = "The base image's checksum, as sha256:<hex>, from its build."
 }
 variable "output_directory" {

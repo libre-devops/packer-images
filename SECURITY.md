@@ -25,6 +25,7 @@ Every input is pinned and checked before it is used:
 | Python tools in images (`python`) | `tools/tools.yml` and `tools/locks/` | every package's hash, by `uv pip install --require-hashes`, wheels only, nothing resolved at build time |
 | Terraform through tenv (`tenv`) | `tools/tools.yml` | tenv checks the SHA-256 and HashiCorp's signature on the checksums, with the key from `keys/hashicorp.asc` rather than one fetched at install time |
 | PowerShell modules (`psmodule`) | `tools/tools.yml`, version and SHA-256 | SHA-256 of the Gallery package, by Ansible, before PSResourceGet installs it from a local repository of that file alone. `just pin-tools` refuses the package unless its SHA-512 matches the hash the PowerShell Gallery lists for it. Modules are not signature-checked: PSResourceGet checks Authenticode signatures only on Windows |
+| Ansible roles in images (`role`) and their test roles | `tools/tools.yml`, as a release tag and the commit it must point at; the report role in `versions.yml` | `just deps` fetches the tag and refuses it unless it still points at the pinned commit, as for the lockdown roles; `just pin-tools` takes a new commit only after a version bump |
 
 ## The build account
 

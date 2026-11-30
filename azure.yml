@@ -1,0 +1,44 @@
+---
+# Settings for the azure-arm target (docs/azure.md). Everything an adopter would change lives here;
+# the templates, playbooks and Terraform take it from here rather than saying it themselves. In CI,
+# an environment variable overrides a setting: AZURE_IMAGES_<SETTING> in capitals, for example
+# AZURE_IMAGES_LOCATION=westeurope.
+
+# The region the gallery, the build VMs and the smoke-test VM are in, and its short code in names.
+location: uksouth
+location_short: uks
+
+# Prefix for every name a run makes (resource groups, the gallery, VMs), so runs from different
+# adopters, or different subscriptions' conventions, are easy to tell apart.
+name_prefix: ldo
+
+# The publisher in every image definition's identifier (publisher, offer, sku). The offer is the
+# image's name and the sku its CIS profile, such as level1-server.
+publisher: libre-devops
+
+# How the gallery is shared. Private (the default) keeps it to this tenant, shared through Azure
+# RBAC only, and needs nothing. Groups also shares it directly with chosen subscriptions or tenants,
+# and needs the subscription's Microsoft.Compute/SIGSharing feature, which Microsoft approves by
+# hand: request it once with `az feature register --namespace Microsoft.Compute --name SIGSharing`;
+# the gallery stage checks for it before making anything. Community (public) is not offered here.
+gallery_sharing: Private
+
+# The image definitions' security type, and how the build VM runs. TrustedLaunch (the default):
+# the build VM runs with Secure Boot and a vTPM, and every VM made from the image must too.
+# TrustedLaunchSupported: the build VM runs without them, and each VM made from the image may use
+# them or not, for platforms that cannot run trusted launch VMs. Azure captures a trusted launch
+# VM only into a TrustedLaunch definition, so the two always go together.
+security_type: TrustedLaunch
+
+# VM sizes: generation 2, with trusted launch support.
+build_vm_size: Standard_D2s_v5
+smoke_vm_size: Standard_D2s_v5
+
+# The OS disk's size in GiB, bigger than the Marketplace image's: the volumes CIS asks for (/home,
+# /tmp, /var, /var/tmp, /var/log, /var/log/audit) are carved at its end, never on a data disk, which
+# Terraform's azurerm_linux_virtual_machine cannot deploy. Every VM from an image needs at least this.
+os_disk_size_gb: 64
+
+# Tags on everything a run makes, besides the ones the run adds itself (its id and the image).
+tags:
+  Application: packer-images

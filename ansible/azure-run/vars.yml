@@ -1,0 +1,24 @@
+---
+# Paths and commands the Azure run's stages share. Every setting an adopter would change is in
+# azure.yml, read by scripts/images.py, not here.
+azure_repo: "{{ playbook_dir | dirname }}"
+azure_images_py: [uv, run, --quiet, --no-sync, "{{ azure_repo }}/scripts/images.py"]
+azure_state_dir: "{{ azure_repo }}/output/azure"
+azure_gallery_stack: "{{ azure_repo }}/terraform/azure/gallery"
+azure_gallery_vars: "{{ azure_state_dir }}/gallery.tfvars.json"
+# Terraform's outputs, which the build reads its gallery from (scripts/images.py, azure_gallery).
+azure_gallery_outputs: "{{ azure_state_dir }}/gallery.json"
+azure_smoke_stack: "{{ azure_repo }}/terraform/azure/smoke"
+# One Terraform workspace per image, and its variables and public key kept until the run is
+# destroyed, so the destroy stage can remove a VM that KEEP=1 left.
+azure_workspace: "{{ azure_image | replace('.', '') }}"
+azure_smoke_vars: "{{ azure_state_dir }}/smoke-{{ azure_workspace }}.tfvars.json"
+azure_smoke_key: "{{ azure_state_dir }}/smoke-{{ azure_workspace }}.pub"
+azure_output: "{{ azure_repo }}/output/{{ azure_image }}/azure-arm"
+azure_env_run_id: "{{ lookup('ansible.builtin.env', 'AZURE_RUN_ID') or lookup('ansible.builtin.env', 'GITHUB_RUN_ID') }}"
+azure_keep: "{{ lookup('ansible.builtin.env', 'KEEP') == '1' }}"
+# How long the smoke test VM has to boot and let the test account in, in seconds.
+azure_ssh_timeout: 900
+# Every network operation retries, so one failure does not fail the run.
+azure_retries: 5
+azure_delay: 30

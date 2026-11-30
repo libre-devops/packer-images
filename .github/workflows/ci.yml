@@ -70,6 +70,9 @@ jobs:
       - name: Lint
         run: uvx --from "rust-just==${JUST_VERSION}" just lint
 
+      - name: Unit test the build tooling
+        run: uvx --from "rust-just==${JUST_VERSION}" just unit
+
       - name: Validate
         env:
           PACKER_GITHUB_API_TOKEN: ${{ github.token }}

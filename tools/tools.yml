@@ -30,6 +30,11 @@
 #             its pinned SHA-256, installed for every user
 #   directory a directory a group shares, such as the tool cache, owned by
 #             root and the group, which members alone can write to
+#   role      an Ansible role, such as a Libre DevOps one, pinned to a release
+#             tag and the commit it must point at (`just deps` fetches and checks
+#             it, `just pin-tools` updates the commit after a bump), run with the
+#             entry's `vars`; `tests` names the role the test runs against the VM
+#             afterwards, pinned the same way, whose results go in the report
 #
 # `check` runs as an unprivileged user in the test, and its output must
 # contain the pinned version and everything under `expect`. `environment` goes to /etc/environment, which
@@ -345,3 +350,31 @@ tools:
     environment:
       CHECKPOINT_DISABLE: "1"
     check: terraform version
+
+  # Defender for Endpoint, as Microsoft's golden image guidance says: installed, but not onboarded
+  # (mde_linux_onboard: false), since each VM must onboard itself after it boots, with the
+  # organisation's onboarding package, which no image should carry. Its tests check the install
+  # works on a VM that is not onboarded; the onboarded-only checks skip themselves. No image lists it
+  # yet.
+  mde-linux:
+    method: role
+    description: Microsoft Defender for Endpoint (mdatp), installed and not onboarded, from ansible-role-mde-linux
+    repo: https://github.com/libre-devops/ansible-role-mde-linux
+    # renovate: datasource=github-tags depName=libre-devops/ansible-role-mde-linux
+    version: 1.2.0
+    commit: befbde8ad430c76d255e422c664258573847944d
+    vars:
+      mde_linux_onboard: false
+      # Real-time protection: without a managed configuration mdatp runs passive, and its engine
+      # never loads. The secure default; an estate that runs another antivirus sets passive.
+      mde_linux_managed_config:
+        antivirusEngine:
+          enforcementLevel: real_time
+    tests:
+      repo: https://github.com/libre-devops/ansible-role-mde-linux-checks
+      # renovate: datasource=github-tags depName=libre-devops/ansible-role-mde-linux-checks
+      version: 1.1.1
+      commit: d887110aa02ebc168bd1c82836bc3e33b3831891
+      vars:
+        mde_linux_checks_onboarded: false
+    check: mdatp version

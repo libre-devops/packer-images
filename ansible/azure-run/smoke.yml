@@ -1,0 +1,103 @@
+---
+# A VM from the image's version in the run's gallery (terraform/azure/smoke), reached only from this
+# machine's address, with an account made for the test: a key for SSH and a password for sudo, as
+# the image allows no passwordless sudo. The plays after this one check and audit it.
+- name: Check the run has a gallery
+  ansible.builtin.stat:
+    path: "{{ azure_gallery_outputs }}"
+  register: azure_gallery_file
+
+- name: Stop when there is no gallery to boot the image from
+  ansible.builtin.assert:
+    that:
+      - azure_gallery_file.stat.exists
+      - azure_workdir is defined
+    fail_msg: "No gallery for run {{ azure_run_id }}: run just azure-gallery and just build {{ azure_image }} azure-arm first"
+    quiet: true
+
+# ssh-keygen, as scripts/test.sh makes its key: community.crypto.openssh_keypair sets file
+# attributes with chattr, which fails on a temporary directory that does not support them.
+- name: Make the test's key
+  ansible.builtin.command:
+    argv: [ssh-keygen, -q, -t, ed25519, -N, "", -C, "packer-test-{{ azure_image }}", -f, "{{ azure_workdir }}/test_key"]
+    creates: "{{ azure_workdir }}/test_key"
+
+- name: Keep the public key until the run is destroyed
+  ansible.builtin.copy:
+    src: "{{ azure_workdir }}/test_key.pub"
+    dest: "{{ azure_smoke_key }}"
+    mode: "0644"
+
+# Azure wants three of upper case, lower case, digits and symbols; the suffix makes sure of all four.
+- name: Make the test account's password
+  ansible.builtin.set_fact:
+    azure_admin_password: "{{ lookup('ansible.builtin.password', '/dev/null', length=24, chars=['ascii_letters', 'digits']) }}Aa1!"
+  no_log: true
+
+- name: Write the smoke test's variables, with this machine's public address
+  ansible.builtin.command:
+    argv: "{{ azure_images_py + ['azure-smoke-vars', azure_image, '--run-id', azure_run_id, '--output', azure_smoke_vars] }}"
+  register: azure_smoke_render
+  changed_when: false
+  until: azure_smoke_render is succeeded
+  retries: "{{ azure_retries }}"
+  delay: "{{ azure_delay }}"
+
+# The secrets go in the environment, not on Terraform's command line.
+- name: Make the smoke test's VM, network and address
+  community.general.terraform:
+    project_path: "{{ azure_smoke_stack }}"
+    state: present
+    workspace: "{{ azure_workspace }}"
+    variables_files:
+      - "{{ azure_smoke_vars }}"
+    force_init: true
+    provider_upgrade: true
+  environment:
+    TF_VAR_admin_password: "{{ azure_admin_password }}"
+    TF_VAR_ssh_public_key: "{{ lookup('ansible.builtin.file', azure_smoke_key) }}"
+  register: azure_smoke
+  until: azure_smoke is succeeded
+  retries: "{{ azure_retries }}"
+  delay: "{{ azure_delay }}"
+
+- name: Add the VM to the inventory for the checks
+  ansible.builtin.add_host:
+    name: test-vm
+    groups: test_vms
+    ansible_host: "{{ azure_smoke.outputs.public_ip_address.value }}"
+    ansible_user: tester
+    ansible_ssh_private_key_file: "{{ azure_workdir }}/test_key"
+    ansible_become_password: "{{ azure_admin_password }}"
+  no_log: true
+
+- name: Make the directories for the audit and the test reports
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - "{{ azure_output }}/audit"
+    - "{{ azure_output }}/tests"
+
+- name: Find an earlier run's audit reports
+  ansible.builtin.find:
+    paths: "{{ azure_output }}/audit"
+    patterns: "*.json"
+  register: azure_old_reports
+
+- name: Remove an earlier run's audit reports, so the gate reads this run's
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ azure_old_reports.files }}"
+  loop_control:
+    label: "{{ item.path | basename }}"
+
+- name: Say how to reach the VM, which KEEP=1 leaves running
+  ansible.builtin.debug:
+    msg:
+      - "ssh -i {{ azure_workdir }}/test_key tester@{{ azure_smoke.outputs.public_ip_address.value }}"
+      - "sudo password: {{ azure_admin_password }}"
+      - "Remove it with: just azure-destroy"
+  when: azure_keep | bool

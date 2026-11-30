@@ -1,0 +1,17 @@
+# {{ ansible_managed }}
+#
+# chrony on the azure-arm target (ansible/azure/time.yml). The Azure host's clock comes first and
+# needs no network; the servers are extra sources, and CIS 2.3.2 asks for them.
+refclock PHC /dev/ptp_hyperv poll 3 dpoll -2 offset 0 stratum 2
+{% for server in base_time_servers %}
+server {{ server }} minpoll 8
+{% endfor %}
+
+# With the host's clock alone (no route to the servers), chrony must still steer the clock.
+minsources 1
+
+driftfile /var/lib/chrony/drift
+makestep 1.0 3
+keyfile /etc/chrony.keys
+leapsectz right/UTC
+logdir /var/log/chrony

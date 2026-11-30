@@ -1,0 +1,26 @@
+---
+# What every stage needs: the run's id and the subscription Terraform works in.
+- name: Create the run's state directory
+  ansible.builtin.file:
+    path: "{{ azure_state_dir }}"
+    state: directory
+    mode: "0755"
+
+- name: Keep a run id for a local run, made once so its stages agree
+  ansible.builtin.copy:
+    dest: "{{ azure_state_dir }}/run-id"
+    content: "{{ now(utc=true, fmt='%y%m%d%H%M') }}\n"
+    force: false
+    mode: "0644"
+  when: not azure_env_run_id
+
+- name: Read the subscription the Azure CLI is signed in to
+  ansible.builtin.command: az account show --query id --output tsv
+  register: azure_account
+  changed_when: false
+  when: not lookup('ansible.builtin.env', 'ARM_SUBSCRIPTION_ID')
+
+- name: Set the run's id and subscription
+  ansible.builtin.set_fact:
+    azure_run_id: "{{ azure_env_run_id or (lookup('ansible.builtin.file', azure_state_dir ~ '/run-id') | trim) }}"
+    azure_subscription_id: "{{ lookup('ansible.builtin.env', 'ARM_SUBSCRIPTION_ID') or (azure_account.stdout | trim) }}"

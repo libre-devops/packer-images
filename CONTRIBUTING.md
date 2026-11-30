@@ -17,6 +17,7 @@ Then:
 just tools      # the pinned Packer, signature checked
 just deps       # Python tools, collections, every image's pinned role and audit content
 just lint       # yamllint, ansible-lint (production profile), shellcheck, packer fmt, zizmor
+just unit       # unit tests of the build tooling (scripts/images.py)
 just validate   # image definitions, hardening profiles, packer validate
 just all ubuntu-24.04   # build, boot as a new VM, check, audit and gate
 ```
@@ -78,6 +79,7 @@ Renovate cannot bump ISOs, so do it by hand when a point release comes out:
    - `python` for a PyPI application: `package`, `requires: [python, uv]`, and its `commands`, or `modules` for one whose script would pick up any Python on PATH. `with` maps more PyPI packages to their versions, each with its own `# renovate:` comment, to lock and install in the same environment, for a package that must run alongside the tool, as Molecule does with Ansible.
    - `tenv` for a Terraform or OpenTofu version, with `requires: [tenv]`.
    - `psmodule` for a PowerShell module: `module`, its name on the PowerShell Gallery, and `requires: [powershell]`, with a `# renovate: datasource=nuget depName=<module> registryUrl=https://www.powershellgallery.com/api/v2/` comment. A module that needs other modules needs each of them as a `psmodule` too, listed under `requires`.
+   - `role` for an Ansible role: `repo` (its GitHub repository), `version` (a release tag, with a `# renovate: datasource=github-tags depName=<owner>/<repo>` comment) and `commit`, which `just pin-tools <tool>` fills in, plus the role's `vars`. Give it `tests` the same way (`repo`, `version` with its own renovate comment, `commit`, `vars`) to name the role the test runs against the VM: a checks role that leaves its results in a `<role>_test_results` fact for the report role in `versions.yml`. Defaults must suit an image: no secrets, and nothing tied to one VM, such as Defender for Endpoint's onboarding (see `mde-linux`).
    - `directory` for a directory a group shares, with `path` under `/opt`, `group`, the `members` allowed to write by account name, and `requires: [acl]`.
 
    Each method's tasks retry their network operations, so a new method must as well (`until`, `retries`, `delay`).

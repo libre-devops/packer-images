@@ -8,9 +8,37 @@
   become: true
   gather_facts: true
   vars:
-    # Guest agents, by target.
+    # Guest agents, by target and OS family. Azure's Marketplace images already have the Azure Linux
+    # agent; naming it keeps it if a later step would remove it.
     base_guest_agents:
-      qemu: [qemu-guest-agent]
+      qemu:
+        Debian: [qemu-guest-agent]
+        RedHat: [qemu-guest-agent]
+      azure-arm:
+        Debian: [walinuxagent]
+        RedHat: [WALinuxAgent]
+
+    # The separate volumes CIS asks for, carved on the azure-arm target (azure/cis_volumes.yml). The
+    # sizes match the QEMU installers' layouts; override them for bigger disks.
+    base_cis_volumes:
+      - {path: /home, name: home, size: 2g}
+      - {path: /tmp, name: tmp, size: 2g}
+      - {path: /var, name: var, size: 6g}
+      - {path: /var/tmp, name: var_tmp, size: 2g}
+      - {path: /var/log, name: var_log, size: 3g}
+      # mode: only for a path the base image does not have yet, made before the copy. CIS wants the
+      # audit log directory 0750 or stricter.
+      - {path: /var/log/audit, name: var_log_audit, size: 2g, mode: "0750"}
+    base_cis_volume_group: vgcis
+
+    # Time servers on the azure-arm target, besides the host's clock (azure/time.yml). The lockdown
+    # roles' own defaults; point them at an organisation's servers to adopt the images elsewhere.
+    base_time_servers:
+      - 0.pool.ntp.org
+      - 1.pool.ntp.org
+      - 2.pool.ntp.org
+      - 3.pool.ntp.org
+    base_cis_fstype: "{{ 'xfs' if ansible_facts['os_family'] == 'RedHat' else 'ext4' }}"
   tasks:
     - name: Prepare a Debian family system
       when: ansible_facts['os_family'] == 'Debian'
@@ -48,7 +76,7 @@
 
         - name: Install the guest agent for the target
           ansible.builtin.apt:
-            name: "{{ base_guest_agents[image_target] }}"
+            name: "{{ base_guest_agents[image_target]['Debian'] }}"
             state: present
           register: base_apt_agent
           until: base_apt_agent is succeeded
@@ -105,7 +133,7 @@
         # unarchive and most agent installers need.
         - name: Install cloud-init, tar and the guest agent for the target
           ansible.builtin.dnf:
-            name: "{{ ['cloud-init', 'tar'] + base_guest_agents[image_target] }}"
+            name: "{{ ['cloud-init', 'tar'] + base_guest_agents[image_target]['RedHat'] }}"
             state: present
           register: base_dnf_install
           until: base_dnf_install is succeeded
@@ -115,6 +143,18 @@
         - name: Remove packages nothing needs
           ansible.builtin.dnf:
             autoremove: true
+
+    # The volumes go on after the upgrade's reboot, so the copy is of the upgraded system.
+    - name: Reboot into the upgraded system first
+      ansible.builtin.meta: flush_handlers
+
+    - name: Carve the separate volumes CIS asks for
+      when: image_target == 'azure-arm'
+      ansible.builtin.include_tasks: azure/cis_volumes.yml
+
+    - name: Keep time from the Azure host's clock
+      when: image_target == 'azure-arm'
+      ansible.builtin.include_tasks: azure/time.yml
 
   handlers:
     - name: Reboot into the upgraded system

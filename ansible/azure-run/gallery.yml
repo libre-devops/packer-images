@@ -1,0 +1,54 @@
+---
+# The run's resource group, gallery and one image definition per image (terraform/azure/gallery).
+- name: Write the gallery's variables from azure.yml
+  ansible.builtin.command:
+    argv: "{{ azure_images_py + ['azure-vars', '--run-id', azure_run_id, '--output', azure_gallery_vars] }}"
+  changed_when: false
+
+# Groups sharing needs the subscription's Microsoft.Compute/SIGSharing feature, which Microsoft
+# approves by hand, so Terraform cannot register it (azurerm only manages features Azure approves
+# automatically). Check before making anything, rather than failing half way.
+- name: Check the subscription can share the gallery as azure.yml asks
+  when: (lookup('ansible.builtin.file', azure_gallery_vars) | from_json).gallery_sharing != 'Private'
+  block:
+    - name: Read the state of the SIGSharing feature
+      ansible.builtin.command: az feature show --namespace Microsoft.Compute --name SIGSharing --query properties.state --output tsv
+      register: azure_sigsharing
+      changed_when: false
+      until: azure_sigsharing is succeeded
+      retries: "{{ azure_retries }}"
+      delay: "{{ azure_delay }}"
+
+    - name: Check the SIGSharing feature is registered
+      ansible.builtin.assert:
+        that: azure_sigsharing.stdout | trim == 'Registered'
+        fail_msg: >-
+          gallery_sharing is not Private, which needs the Microsoft.Compute/SIGSharing feature on the
+          subscription, and it is {{ azure_sigsharing.stdout | trim }}. Request it with
+          `az feature register --namespace Microsoft.Compute --name SIGSharing` and, once Microsoft
+          approves it, re-register the provider with `az provider register --namespace Microsoft.Compute`.
+          Or set gallery_sharing: Private in azure.yml, which needs nothing (docs/azure.md).
+        quiet: true
+
+- name: Make the resource group, gallery and image definitions
+  community.general.terraform:
+    project_path: "{{ azure_gallery_stack }}"
+    state: present
+    variables_files:
+      - "{{ azure_gallery_vars }}"
+    force_init: true
+    provider_upgrade: true
+  register: azure_gallery
+  until: azure_gallery is succeeded
+  retries: "{{ azure_retries }}"
+  delay: "{{ azure_delay }}"
+
+- name: Keep the gallery's outputs for the build
+  ansible.builtin.copy:
+    dest: "{{ azure_gallery_outputs }}"
+    content: "{{ azure_gallery.outputs | to_nice_json }}\n"
+    mode: "0644"
+
+- name: Say the gallery is ready
+  ansible.builtin.debug:
+    msg: "Gallery {{ azure_gallery.outputs.gallery_name.value }} is ready for run {{ azure_run_id }}: build into it with just build <image> azure-arm"

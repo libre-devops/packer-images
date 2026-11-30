@@ -1,0 +1,11 @@
+---
+# The control node, for ansible/azure-run.yml. Named, so the plays that check the smoke test VM
+# (verify.yml, which target test_vms) never match it, and a task delegated to localhost (the test
+# report) runs here with this Python. The smoke stage adds its VM to test_vms, empty until then.
+all:
+  hosts:
+    localhost:
+      ansible_connection: local
+      ansible_python_interpreter: "{{ ansible_playbook_python }}"
+  children:
+    test_vms: {}

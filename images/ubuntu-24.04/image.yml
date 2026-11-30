@@ -23,6 +23,17 @@ iso:
     - https://old-releases.ubuntu.com/releases/24.04.5/ubuntu-24.04.5-live-server-amd64.iso
   sha256: 97f3d7ffb032c3eb3b23d2c8be9cc76e60c2c1f2c0146ba5ba9fe01cafae0fd8
 
+# The azure-arm target (docs/azure.md) starts from this Marketplace image,
+# pinned like the ISO. Canonical publishes no LVM image, so the build adds a
+# data disk and carves the separate volumes CIS asks for on it. `just
+# pin-azure` finds the newest version.
+azure:
+  base:
+    publisher: Canonical
+    offer: ubuntu-24_04-lts
+    sku: server
+    version: 24.04.202611170
+
 hardening:
   # The ansible-lockdown remediation role, at a release tag. `just deps`
   # refuses it if the tag no longer points at this commit.

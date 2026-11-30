@@ -1,0 +1,63 @@
+---
+# The Azure target's run (docs/azure.md), one stage per call, each behind a just recipe through
+# scripts/azure.sh:
+#
+#   gallery     the run's resource group, gallery and image definitions
+#   smoke       a VM from one image's version in the gallery, checked and audited as the QEMU test
+#               checks its VM (verify.yml), then the audit gated on the exception registry
+#   smoke-down  that VM destroyed: scripts/azure.sh runs it after smoke, pass or fail, unless KEEP=1,
+#               since a play after a failed one does not run
+#   destroy     everything the run made
+#
+# Runs on the control node (inventory/controller.yml), signed in as the Azure CLI is: `az login`
+# locally, the workflow's OIDC token in CI. The settings are azure.yml's. The run's id, in every
+# name the run makes, is AZURE_RUN_ID if set, else GitHub's run id in CI, else one made once and
+# kept in output/azure/run-id, so a local run's stages agree.
+- name: Run the Azure stage
+  hosts: localhost
+  gather_facts: false
+  vars_files:
+    - azure-run/vars.yml
+  environment:
+    ARM_SUBSCRIPTION_ID: "{{ azure_subscription_id | default('') }}"
+  tasks:
+    - name: Check the stage
+      ansible.builtin.assert:
+        that:
+          - azure_stage is defined
+          - azure_stage in ['gallery', 'smoke', 'smoke-down', 'destroy']
+          - azure_stage not in ['smoke', 'smoke-down'] or azure_image is defined
+        fail_msg: "azure_stage must be gallery, smoke, smoke-down or destroy, and smoke and smoke-down need azure_image (scripts/azure.sh sets both)"
+        quiet: true
+
+    - name: Find the run's id and subscription
+      ansible.builtin.include_tasks: azure-run/context.yml
+
+    - name: Run the stage
+      ansible.builtin.include_tasks: "azure-run/{{ azure_stage }}.yml"
+
+# The smoke stage adds its VM to test_vms; in any other stage the group is empty and these plays
+# match no host.
+- name: Wait for the smoke test VM
+  hosts: test_vms
+  gather_facts: false
+  vars_files:
+    - azure-run/vars.yml
+  tasks:
+    - name: Wait until the test account can log in
+      ansible.builtin.wait_for_connection:
+        timeout: "{{ azure_ssh_timeout }}"
+        sleep: 5
+
+- name: Check the smoke test VM as the QEMU test checks its VM
+  ansible.builtin.import_playbook: verify.yml
+
+- name: Gate the smoke test's audit
+  hosts: localhost
+  gather_facts: false
+  vars_files:
+    - azure-run/vars.yml
+  tasks:
+    - name: Gate the audit on the exception registry
+      ansible.builtin.include_tasks: azure-run/gate.yml
+      when: azure_stage == 'smoke'

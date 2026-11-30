@@ -108,16 +108,31 @@ ssh "${ssh_opts[@]}" tester@127.0.0.1 true
 
 "${images[@]}" render "$image" "$target" --workdir "$workdir"
 rm -f -- "$out"/audit/*.json
+# The VM gets its own name, with its connection settings as host variables: named 127.0.0.1, Ansible
+# would take it for the control node, and a task delegated to localhost (the test report) would run
+# on the VM; as extra variables, the settings would reach localhost too.
+# verify.yml checks the hosts in test_vms.
+cat >"$workdir/inventory.yml" <<INVENTORY
+all:
+  children:
+    test_vms:
+      hosts:
+        test-vm:
+          ansible_host: 127.0.0.1
+          ansible_port: $port
+          ansible_user: tester
+          ansible_ssh_private_key_file: $workdir/test_key
+          ansible_become_password: '$password'
+INVENTORY
 ANSIBLE_CONFIG="$repo/ansible.cfg" ansible-playbook \
-	-i "127.0.0.1," \
-	-e ansible_port="$port" -e ansible_user=tester -e ansible_ssh_private_key_file="$workdir/test_key" \
-	-e ansible_become_password="$password" \
+	-i "$workdir/inventory.yml" \
 	-e "@$workdir/hardening.yml" \
 	-e "@$workdir/tools.yml" \
 	-e image_target="$target" \
 	-e verify_audit_archive="$("${images[@]}" audit-archive "$image")" \
 	-e verify_audit_binary="$("${images[@]}" audit-binary "$image")" \
 	-e verify_audit_output="$out/audit/" \
+	-e verify_tests_output="$out/tests/" \
 	"$repo/ansible/verify.yml"
 
 report=$(find "$out/audit" -maxdepth 1 -name '*.json' -print -quit)

@@ -18,8 +18,6 @@ Golden VM images built with Packer and configured with Ansible. Each image is in
 
 ---
 
-> **Status:** all eight images build, boot as a new VM and pass their audit gate under QEMU with KVM. Run locally on 15 November 2026, each of the six role images matched its base's audit exactly, so its tools cost no CIS control, and every tool ran as an unprivileged user at its pinned version, with podman running a rootless container. `ubuntu-24.04` and the role images on it: 589 audit checks, 580 passed, 1 skipped and 8 failed, with 1.3.1.3 not applied so containers run (see [Hardening skipped so the images work](#hardening-skipped-so-the-images-work)). `rhel-9` and the role images on it: 622 checks, 608 passed, 3 skipped and 11 failed. Every failure is covered by an exception in the registry. The golden images passed on GitHub's runners on 14 November 2026, as did the Azure DevOps and GitHub images before PowerShell and the helpers were added. No images are published, and there are no cloud targets yet.
-
 ## Images
 
 | Image | Targets | Hardening | Pipeline |
@@ -88,6 +86,7 @@ Every tool is defined once in [`tools/tools.yml`](./tools/tools.yml), with a met
 | `python` | Its own virtual environment under `/opt`, on the base image's Python, by uv, with no pip in it. `with` adds packages to the same environment, as Molecule shares Ansible's. | Version (and each `with` package's), and hash-locked requirements in `tools/locks/`: every package and hash, wheels only. |
 | `tenv` | Through tenv, which checks HashiCorp's signature with the key this repository pins. | Version. |
 | `psmodule` | A PowerShell module for every user, from its PowerShell Gallery package, installed by PSResourceGet from a repository of that one checked file, so a module that needs others fails until they are in the catalogue too. | Version, and the package's SHA-256, pinned once it matches the hash the Gallery lists for it. |
+| `role` | An Ansible role, such as a Libre DevOps one, run during the tools step with the entry's `vars`. Its `tests` name a test role the test runs against the VM afterwards; their results go into one report next to the audit's, and a failed test fails the build. | The role's release tag and the commit it must point at, as for the lockdown roles; `just deps` refuses a tag that has moved, and `just pin-tools` updates the commit after a bump. |
 | `directory` | A directory a group shares, such as the tool cache: owned by root and the group, setgid, with default ACLs, so only members write and everyone reads. | Not versioned. |
 
 The Azure DevOps and GitHub images share a tool cache at `/opt/hostedtoolcache`, the path Microsoft's hosted runners use, so `setup-python` and its kind on GitHub and `UsePythonVersion` on Azure DevOps find and keep toolchains there (`RUNNER_TOOL_CACHE` and `AGENT_TOOLSDIRECTORY`). Unlike Microsoft's, it is not world-writable: only the `toolcache` group can write to it, and the group lists the accounts that run jobs by name, `AzDevOps` (which Azure DevOps creates) and `runner` (which the runner images' deployment creates), so each is a member as soon as it exists. The test checks that any other user cannot write to it.
@@ -144,6 +143,14 @@ A VM built from an image is a first boot for cloud-init, so give it a NoCloud se
 | AIDE makes its database on the VM's first boot, after cloud-init, at idle priority. It takes a few minutes. | The image's database describes the build VM, so AIDE would report every change deployment made. |
 | There is no swap. | Add it at deployment if the workload needs it. |
 
+## Adopting these images
+
+They are built to be taken up by others: fork the repository, change a few settings, and build
+hardened images for your own subscription and conventions. [`docs/adopting.md`](./docs/adopting.md)
+lists every setting and where it lives (`azure.yml` for the Azure target), the hardening decisions to
+review before you trust the images, what Defender for Cloud, Defender XDR and Sentinel will see
+during a build and how to scope it, and how to run in your own Azure subscription.
+
 ## Quick start
 
 You need [uv](https://docs.astral.sh/uv/), [just](https://github.com/casey/just), git, gpg, QEMU with KVM, the `ovmf` UEFI firmware and `xorriso`. On Ubuntu or Debian:
@@ -189,11 +196,11 @@ CI runs these same recipes: [`ci.yml`](./.github/workflows/ci.yml) lints and val
 
 ```text
 images/<image>/
-  image.yml            pinned ISO, lockdown role and audit content
+  image.yml            pinned ISO, Marketplace base image (azure-arm), lockdown role and audit content
   plugins.pkr.hcl      Packer and plugin versions
   variables.pkr.hcl    inputs, all rendered by scripts/images.py
   locals.pkr.hcl       shared Ansible settings and the per-build password
-  qemu.pkr.hcl         the QEMU source; one file per target
+  qemu.pkr.hcl         the QEMU source; one file per target (azure.pkr.hcl for Azure)
   build.pkr.hcl        the steps, the same for every target
   autoinstall/         Ubuntu installer answers for the ISO targets
   kickstart/           Red Hat family installer answers for the ISO targets
@@ -201,9 +208,14 @@ images/<image>/
   README.md            written by `just docs`
 exceptions.yml         the CIS exception registry
 tools/                 tools.yml, the tool catalogue, and locks/, the Python tools' hash-locked requirements
-docs/                  longer notes and plans, such as building rhel-9 from RHEL, and diagrams/, the CI/CD diagram for draw.io
-ansible/               base, tools, harden, generalise and verify playbooks; tools/ holds a task file per tool method
+docs/                  adopting.md (taking the images up elsewhere), azure.md (the Azure target), rhel.md (building
+                       rhel-9 from RHEL), and diagrams/, the CI/CD diagram for draw.io
+azure.yml              settings for the Azure target: region, names, publisher, sharing, VM and disk sizes, tags
+terraform/azure/       the Azure run's gallery and smoke test stacks, on the Libre DevOps modules
+ansible/               base, tools, harden, generalise and verify playbooks; tools/ holds a task file per tool method;
+                       azure-run.yml and azure-run/ are the Azure run's stages, on the control node (inventory/)
 scripts/               images.py (pins, rendering, validation, gate), build, test and validate scripts
+tests/                 unit tests of images.py, run by `just unit`
 keys/                  HashiCorp's release signing key, which `just tools` checks Packer with
 versions.yml           pinned tools
 requirements.yml       pinned Ansible collections
@@ -211,7 +223,7 @@ requirements.yml       pinned Ansible collections
 
 ## CI/CD
 
-Everything runs on GitHub Actions, and every step is the `just` recipe a local run uses. [CI](./.github/workflows/ci.yml) scans every commit for secrets, lints, and validates every image definition, hardening profile, exception and Packer template, on each pull request and push to `main`. Each image has its own pipeline (see [Images](#images)), which runs on a change to anything the image is built from, every Sunday for security updates, and by hand: it builds the image, with its golden base first for a role image, boots it as a new VM, checks it, audits it and runs the gate. Renovate's pull requests get their pins from the Pins workflow first (see [Pins and updates](#pins-and-updates)). A pull request is squash-merged once every check passes, and the images build again on `main`. No image is published yet.
+Everything runs on GitHub Actions, and every step is the `just` recipe a local run uses. [CI](./.github/workflows/ci.yml) scans every commit for secrets, lints, unit tests the build tooling, and validates every image definition, hardening profile, exception and Packer template, on each pull request and push to `main`. Each image has its own pipeline (see [Images](#images)), which runs on a change to anything the image is built from, every Sunday for security updates, and by hand: it builds the image, with its golden base first for a role image, boots it as a new VM, checks it, audits it and runs the gate. Renovate's pull requests get their pins from the Pins workflow first (see [Pins and updates](#pins-and-updates)). A pull request is squash-merged once every check passes, and the images build again on `main`. No image is published yet.
 
 ```mermaid
 flowchart TB

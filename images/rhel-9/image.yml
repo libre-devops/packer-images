@@ -32,6 +32,18 @@ iso:
     - https://vault.almalinux.org/9.8/isos/x86_64/AlmaLinux-9.8-x86_64-minimal.iso
   sha256: 7762a4b45a66235726db145a573658964bf77bf7b9bc1c018afe86a4cf37cc2e
 
+# The azure-arm target (docs/azure.md) starts from this Marketplace image,
+# pinned like the ISO: Red Hat's pay-as-you-go RHEL 9 with LVM, generation 2,
+# so the build can carve the separate volumes CIS asks for in its volume
+# group. Real RHEL, not AlmaLinux, as docs/rhel.md plans for the cloud
+# targets. `just pin-azure` finds the newest version.
+azure:
+  base:
+    publisher: RedHat
+    offer: RHEL
+    sku: 9-lvm-gen2
+    version: 9.8.2026102709
+
 hardening:
   # The ansible-lockdown remediation role, at a release tag. `just deps`
   # refuses it if the tag no longer points at this commit.

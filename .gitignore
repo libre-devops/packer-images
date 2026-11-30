@@ -13,3 +13,8 @@ output/
 # Editors.
 .idea/
 .vscode/
+# Terraform working files and the run's local state (everything a run makes is destroyed at its end).
+terraform/**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars.json

@@ -1,0 +1,36 @@
+---
+# Destroy one smoke test's VM, network and address, from the variables it was made with, and its
+# Terraform workspace. The test's password is not kept: any valid one plans the destroy.
+- name: Look for the smoke test's variables
+  ansible.builtin.stat:
+    path: "{{ azure_smoke_vars }}"
+  register: azure_smoke_vars_file
+
+- name: Destroy the smoke test
+  when: azure_smoke_vars_file.stat.exists
+  block:
+    - name: Destroy the smoke test's VM, network and address
+      community.general.terraform:
+        project_path: "{{ azure_smoke_stack }}"
+        state: absent
+        workspace: "{{ azure_workspace }}"
+        purge_workspace: true
+        variables_files:
+          - "{{ azure_smoke_vars }}"
+        force_init: true
+        provider_upgrade: true
+      environment:
+        TF_VAR_admin_password: "{{ lookup('ansible.builtin.password', '/dev/null', length=24, chars=['ascii_letters', 'digits']) }}Aa1!"
+        TF_VAR_ssh_public_key: "{{ lookup('ansible.builtin.file', azure_smoke_key) }}"
+      register: azure_smoke_down
+      until: azure_smoke_down is succeeded
+      retries: "{{ azure_retries }}"
+      delay: "{{ azure_delay }}"
+
+    - name: Forget the smoke test's variables and key
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - "{{ azure_smoke_vars }}"
+        - "{{ azure_smoke_key }}"

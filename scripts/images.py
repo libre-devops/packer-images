@@ -50,9 +50,17 @@ REGISTRY = ROOT / "exceptions.yml"
 CATALOGUE = ROOT / "tools" / "tools.yml"
 LOCKS = ROOT / "tools" / "locks"
 
+# The Azure target (docs/azure.md). Each run makes its own gallery, so every image version in it is
+# the first, and the gallery stage's outputs (`terraform output -json`) tell the builds where to
+# publish.
+AZURE_TARGET = "azure-arm"
+AZURE_SETTINGS_FILE = ROOT / "azure.yml"
+AZURE_GALLERY_FILE = OUTPUT / "azure" / "gallery.json"
+AZURE_SETTINGS = ("location", "location_short", "name_prefix", "publisher", "gallery_sharing", "security_type", "build_vm_size", "smoke_vm_size", "os_disk_size_gb", "tags")
+
 # How the tools in the catalogue install, each an Ansible task file in
 # ansible/tools/, and the OS families a package tool must name packages for.
-METHODS = ("package", "archive", "binary", "python", "tenv", "psmodule", "directory")
+METHODS = ("package", "archive", "binary", "python", "tenv", "psmodule", "directory", "role")
 # Methods whose download is pinned by its SHA-256 in tools/tools.yml.
 SHA256_METHODS = ("archive", "binary", "psmodule")
 FAMILIES = ("Debian", "RedHat")
@@ -299,13 +307,15 @@ def image_covers(entry: Entry, image: Image, target: str | None = None) -> list[
     return found
 
 
-def allowed_findings(entry: Entry, names: list[str]) -> list[str] | None:
-    """The findings an entry accepts for an image (by its lineage): one list for all, or a list per image."""
+def allowed_findings(entry: Entry, names: list[str], target: str | None = None) -> list[str] | None:
+    """The findings an entry accepts for an image (by its lineage): one list for all, or a list per
+    image, where `<image>/<target>` comes before `<image>`, as with the controls."""
     if not isinstance(entry.findings, dict):
         return None
     allowed = entry.findings.get("allowed")
     if isinstance(allowed, dict):
-        allowed = next((allowed[name] for name in names if name in allowed), None)
+        keys = [key for name in names for key in ([f"{name}/{target}"] if target else []) + [name]]
+        allowed = next((allowed[key] for key in keys if key in allowed), None)
     return [str(a) for a in allowed] if isinstance(allowed, list) else []
 
 
@@ -415,7 +425,8 @@ def entry_problems(entry: Entry, on: date) -> list[str]:
             problems.append(f"{where}: findings.allowed must list the findings the exception accepts, or map each image to its list")
         elif isinstance(allowed, dict):
             images = {key.partition("/")[0] for key in entry.controls}
-            for name in sorted(set(map(str, allowed)) - images):
+            # A key is an image the entry covers, or one of its targets (<image>/<target>).
+            for name in sorted(n for n in map(str, allowed) if n.partition("/")[0] not in images):
                 problems.append(f"{where}: findings.allowed names {name}, which the entry does not cover")
     return problems
 
@@ -567,6 +578,18 @@ def render_tool(name: str, catalogue: dict[str, dict]) -> dict:
         out["url"] = psmodule_url(tool)
     if tool["method"] in SHA256_METHODS:
         out["sha256"] = str(tool["sha256"])
+    if tool["method"] == "role":
+        # A role's version is the role's release, not the software's, so the test's check of a
+        # tool's version must not look for it in the check's output; the role's tests check the
+        # software instead.
+        out["role_version"] = out.pop("version")
+        out["role_path"] = str(pinned_role_dir(str(tool["repo"])))
+        out["role_vars"] = dict(tool.get("vars") or {})
+        if isinstance(tool.get("tests"), dict):
+            out["tests"] = {
+                "role_path": str(pinned_role_dir(str(tool["tests"]["repo"]))),
+                "role_vars": dict(tool["tests"].get("vars") or {}),
+            }
     if tool["method"] == "python":
         out["lock"] = str(LOCKS / f"{name}.txt")
         out["interpreter"] = python_interpreter(name, catalogue)
@@ -596,7 +619,7 @@ def catalogue_problems(catalogue: dict[str, dict]) -> list[str]:
             packages = tool.get("packages")
             if not isinstance(packages, dict) or not all(isinstance(packages.get(f), list) and packages.get(f) for f in FAMILIES):
                 problems.append(f"{where}: packages must list the packages for each of {', '.join(FAMILIES)}")
-        elif method in ("archive", "binary", "python", "tenv", "psmodule") and not version:
+        elif method in ("archive", "binary", "python", "tenv", "psmodule", "role") and not version:
             problems.append(f"{where}: a {method} tool needs a pinned version")
         elif version and not re.search(r"#\s*renovate:[^\n]*\n\s*version:", blocks.get(name, "")):
             problems.append(f"{where}: put a `# renovate:` comment on the line above version, so Renovate bumps it")
@@ -629,6 +652,24 @@ def catalogue_problems(catalogue: dict[str, dict]) -> list[str]:
                 problems.append(f"{where}: links must map each command to its path under extract_to")
         if method == "binary" and not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", str(tool.get("command") or "")):
             problems.append(f"{where}: command must name the binary in /usr/local/bin")
+        if method == "role":
+            pins = [("", tool)] + ([("tests.", tool["tests"])] if "tests" in tool else [])
+            for prefix, pin in pins:
+                if not isinstance(pin, dict):
+                    problems.append(f"{where}: {prefix or 'the entry'} must be a mapping")
+                    continue
+                if not re.fullmatch(r"https://github\.com/[\w.-]+/[\w.-]+", str(pin.get("repo") or "")):
+                    problems.append(f"{where}: {prefix}repo must be the role's GitHub repository, https://github.com/<owner>/<name>")
+                if not pin.get("version"):
+                    problems.append(f"{where}: {prefix}version must be the role's release tag")
+                if not re.fullmatch(r"[0-9a-f]{40}", str(pin.get("commit") or "")):
+                    problems.append(f"{where}: {prefix}commit must be the full commit the tag points at: run `just pin-tools {name}`")
+                if pin.get("vars") is not None and not isinstance(pin.get("vars"), dict):
+                    problems.append(f"{where}: {prefix}vars must map each of the role's variables to its value")
+            if "tests" in tool and not re.search(r"\n    tests:\n(?:      .*\n)*?\s*#\s*renovate:[^\n]*\n\s*version:", blocks.get(name, "")):
+                problems.append(f"{where}: put a `# renovate:` comment on the line above tests.version, so Renovate bumps it")
+        elif "tests" in tool:
+            problems.append(f"{where}: only a role tool has tests (a role to test it with)")
         if method == "psmodule":
             if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", str(tool.get("module") or "")):
                 problems.append(f"{where}: no module, the name on the PowerShell Gallery")
@@ -1033,6 +1074,10 @@ def cmd_deps(args: argparse.Namespace) -> None:
         fetch_role(image)
         fetch_audit(image)
         fetch_audit_binary(image)
+    # The catalogue's roles, their test roles and the report role, so any image can use them and
+    # validation can find them.
+    for pin in catalogue_roles(load_catalogue()):
+        fetch_pinned_role(pin["repo"], pin["version"], pin["commit"])
 
 
 def role_date(image: Image) -> str:
@@ -1137,24 +1182,92 @@ def cmd_pin_tools(args: argparse.Namespace) -> None:
                 print(f"{name}: {tool['version']} already pinned, and matches {' and '.join(checked) or 'nothing else'}", file=sys.stderr)
         elif tool.get("method") == "python":
             pin_python(name, tool, catalogue)
+        elif tool.get("method") == "role":
+            block = tool_blocks(text)[name]
+            updated = block
+            # The role's own pin is indented four spaces, its tests' six.
+            for indent, pin in (("    ", tool), ("      ", tool.get("tests"))):
+                if not isinstance(pin, dict):
+                    continue
+                commit = tag_commit(str(pin["repo"]), str(pin["version"]))
+                updated, count = re.subn(rf"^{indent}commit:.*$", lambda _, c=commit, i=indent: f"{i}commit: {c}", updated, count=1, flags=re.MULTILINE)
+                if count != 1:
+                    raise Failure(f"tools/tools.yml {name}: no commit line to update for {repo_name(str(pin['repo']))}")
+                print(f"{name}: {repo_name(str(pin['repo']))} {pin['version']} is {commit[:12]}", file=sys.stderr)
+            text = text.replace(block, updated, 1)
     CATALOGUE.write_text(text, encoding="utf-8")
+    if not args.tools:
+        pin_report_role()
+
+
+def tag_commit(repo: str, version: str) -> str:
+    """The commit a release tag points at, following an annotated tag to its commit."""
+    output = git_network("ls-remote", "--tags", repo, f"refs/tags/{version}", f"refs/tags/{version}^{{}}")
+    refs = {ref: sha for sha, ref in (line.split("\t") for line in output.splitlines() if "\t" in line)}
+    commit = refs.get(f"refs/tags/{version}^{{}}") or refs.get(f"refs/tags/{version}")
+    if not commit:
+        raise Failure(f"{repo_name(repo)} has no tag {version}")
+    return commit
+
+
+def pin_report_role() -> None:
+    """Pin the report role in versions.yml to the commit its tag points at."""
+    path = ROOT / "versions.yml"
+    role = report_role()
+    commit = tag_commit(str(role["repo"]), str(role["version"]))
+    text = path.read_text(encoding="utf-8")
+    updated, count = re.subn(r"^(    commit: )[0-9a-f]*$", lambda m: m.group(1) + commit, text, count=1, flags=re.MULTILINE)
+    if count != 1:
+        raise Failure("versions.yml test_roles.report has no commit line to update")
+    path.write_text(updated, encoding="utf-8")
+    print(f"report role: {repo_name(str(role['repo']))} {role['version']} is {commit[:12]}", file=sys.stderr)
+
+
+def pinned_role_dir(repo: str) -> Path:
+    return CACHE / "roles" / repo_name(repo)
+
+
+def fetch_pinned_role(repo: str, version: str, commit: str) -> Path:
+    """Clone a role at its release tag into .cache/roles, refusing it unless the tag still points
+    at the pinned commit. Used for the lockdown roles and the catalogue's roles alike."""
+    dest = pinned_role_dir(repo)
+    marker = dest / ".pinned"
+    pin = f"{version} {commit}"
+    if marker.is_file() and marker.read_text().strip() == pin:
+        return dest
+    shutil.rmtree(dest, ignore_errors=True)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    git_network("clone", "--quiet", "--depth", "1", "--branch", str(version), repo, str(dest), clean=dest)
+    head = git("rev-parse", "HEAD", cwd=dest)
+    if head != commit:
+        shutil.rmtree(dest)
+        raise Failure(f"{repo_name(repo)} tag {version} is now {head}, not the pinned {commit}. Check why before trusting it.")
+    marker.write_text(pin + "\n")
+    print(f"Fetched {repo_name(repo)} {version} ({head[:12]})", file=sys.stderr)
+    return dest
 
 
 def fetch_role(image: Image) -> None:
-    role, dest = image.role, image.role_dir
-    marker = dest / ".pinned"
-    pin = f"{role['version']} {role['commit']}"
-    if marker.is_file() and marker.read_text().strip() == pin:
-        return
-    shutil.rmtree(dest, ignore_errors=True)
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    git_network("clone", "--quiet", "--depth", "1", "--branch", str(role["version"]), role["repo"], str(dest), clean=dest)
-    head = git("rev-parse", "HEAD", cwd=dest)
-    if head != role["commit"]:
-        shutil.rmtree(dest)
-        raise Failure(f"{image.role_name} tag {role['version']} is now {head}, not the pinned {role['commit']}. Check why before trusting it.")
-    marker.write_text(pin + "\n")
-    print(f"Fetched {image.role_name} {role['version']} ({head[:12]})", file=sys.stderr)
+    role = image.role
+    fetch_pinned_role(role["repo"], str(role["version"]), role["commit"])
+
+
+def catalogue_roles(catalogue: dict[str, dict]) -> list[dict]:
+    """Every role the catalogue pins (each role tool and its tests) and the report role in
+    versions.yml, as {repo, version, commit} pins."""
+    pins = []
+    for tool in catalogue.values():
+        if tool.get("method") == "role":
+            pins.append(tool)
+            if isinstance(tool.get("tests"), dict):
+                pins.append(tool["tests"])
+    pins.append(report_role())
+    return [{"repo": str(p["repo"]), "version": str(p["version"]), "commit": str(p["commit"])} for p in pins]
+
+
+def report_role() -> dict:
+    """The role the test runs after every tool's tests, pinned in versions.yml."""
+    return load_yaml(ROOT / "versions.yml")["test_roles"]["report"]
 
 
 def fetch_audit(image: Image) -> None:
@@ -1179,6 +1292,80 @@ def fetch_audit(image: Image) -> None:
         # The lockdown role unpacks this into /opt and expects /opt/<name>.
         git("archive", "--format=tar.gz", f"--prefix={image.audit_name}/", "-o", str(archive), "FETCH_HEAD", cwd=work)
     print(f"Fetched {image.audit_name} at {audit['commit'][:12]}", file=sys.stderr)
+
+
+def azure_settings() -> dict:
+    """The Azure target's settings: azure.yml, with AZURE_IMAGES_<SETTING> overriding any but tags."""
+    settings = load_yaml(AZURE_SETTINGS_FILE)
+    unknown = sorted(set(settings) - set(AZURE_SETTINGS))
+    missing = sorted(set(AZURE_SETTINGS) - set(settings))
+    if unknown or missing:
+        raise Failure(f"azure.yml: unknown settings {unknown}, missing {missing}")
+    for key in AZURE_SETTINGS:
+        override = os.environ.get(f"AZURE_IMAGES_{key.upper()}")
+        if override and key != "tags":
+            settings[key] = int(override) if key == "os_disk_size_gb" else override
+    if not re.fullmatch(r"[a-z0-9]{1,10}", str(settings["name_prefix"])):
+        raise Failure("azure.yml name_prefix must be 1 to 10 lower-case letters and digits (gallery names allow no hyphens)")
+    if settings["gallery_sharing"] not in ("Private", "Groups"):
+        raise Failure("azure.yml gallery_sharing must be Private (this tenant only, through RBAC) or Groups")
+    if settings["security_type"] not in ("TrustedLaunch", "TrustedLaunchSupported"):
+        raise Failure("azure.yml security_type must be TrustedLaunch (every VM from the image uses Secure Boot and a vTPM) or TrustedLaunchSupported")
+    if not re.fullmatch(r"[a-z0-9]{1,6}", str(settings["location_short"])):
+        raise Failure("azure.yml location_short must be 1 to 6 lower-case letters and digits")
+    return settings
+
+
+def public_address(placeholder: bool = False) -> str:
+    """The build host's public IPv4 address, the only one the Azure build VM lets in over SSH."""
+    if placeholder:
+        return "203.0.113.10"
+    with tempfile.TemporaryDirectory() as tmp:
+        download("https://api.ipify.org", Path(tmp) / "ip")
+        address = (Path(tmp) / "ip").read_text(encoding="utf-8").strip()
+    if not re.fullmatch(r"(\d{1,3}\.){3}\d{1,3}", address):
+        raise Failure(f"could not find this host's public address (got {address[:40]!r})")
+    return address
+
+
+def azure_names(run_id: str) -> dict:
+    """The names of what a run makes, from azure.yml and the run's id. Terraform takes them from
+    here, so the clean-up and the stacks always agree."""
+    if not re.fullmatch(r"[a-z0-9]{1,20}", run_id):
+        raise Failure("the run id must be 1 to 20 lower-case letters and digits")
+    settings = azure_settings()
+    prefix, short = settings["name_prefix"], settings["location_short"]
+    return {
+        "resource_group_name": f"rg-{prefix}-{short}-images-{run_id}",
+        "gallery_name": f"gal{prefix}{short}images{run_id}",
+    }
+
+
+def azure_definition(image: Image) -> dict:
+    """The gallery image definition an image publishes into, from what image.yml already says: the
+    identifier is the Libre DevOps publisher, the image's name and its hardening profile."""
+    golden = image.golden
+    return {
+        "os_type": "Windows" if golden.spec.get("family") == "windows" else "Linux",
+        "description": str(image.spec.get("description") or image.name),
+        "identifier": {"publisher": azure_settings()["publisher"], "offer": image.name, "sku": load_profile(golden, AZURE_TARGET).tag},
+    }
+
+
+def azure_gallery(placeholder: bool = False) -> dict:
+    """Where an Azure build publishes: the gallery stage's outputs, written by `just azure-gallery`."""
+    if not AZURE_GALLERY_FILE.is_file():
+        if placeholder:
+            return {
+                "gallery_id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-placeholder/providers/Microsoft.Compute/galleries/galplaceholder",
+                "gallery_name": "galplaceholder",
+                "resource_group_name": "rg-placeholder",
+                "location": "uksouth",
+                "image_version": "1.0.0",
+            }
+        raise Failure(f"{AZURE_GALLERY_FILE.relative_to(ROOT)} does not exist: run `just azure-gallery` first")
+    outputs = json.loads(AZURE_GALLERY_FILE.read_text(encoding="utf-8"))
+    return {key: value["value"] for key, value in outputs.items()}
 
 
 def base_disk(image: Image, target: str, placeholder: bool = False) -> tuple[Path, str]:
@@ -1229,7 +1416,11 @@ def cmd_render(args: argparse.Namespace) -> None:
     tools_file = work / "tools.yml"
     tools_file.write_text(
         "---\n# Rendered by scripts/images.py from tools/tools.yml for {0}. Do not edit.\n{1}".format(
-            image.name, yaml.safe_dump({"image_tools": tools, "image_environment": environment}, sort_keys=False)
+            image.name,
+            yaml.safe_dump(
+                {"image_tools": tools, "image_environment": environment, "image_test_report_role": str(pinned_role_dir(str(report_role()["repo"])))},
+                sort_keys=False,
+            ),
         ),
         encoding="utf-8",
     )
@@ -1242,16 +1433,39 @@ def cmd_render(args: argparse.Namespace) -> None:
             "ssh_public_key": key.with_suffix(".pub").read_text().strip(),
             "tools_vars_file": str(tools_file.resolve()),
         }
-        if image.base:
+        if args.target == AZURE_TARGET:
+            gallery = azure_gallery(placeholder=args.placeholder_base)
+            subscription = gallery["gallery_id"].split("/")[2]
+            settings = azure_settings()
+            packer_vars |= {
+                "azure_subscription_id": subscription,
+                "azure_location": gallery["location"],
+                "azure_vm_size": settings["build_vm_size"],
+                "azure_security_type": settings["security_type"],
+                "azure_os_disk_size_gb": settings["os_disk_size_gb"],
+                "azure_tags": settings["tags"] | {"Image": image.name},
+                "azure_allowed_inbound": [public_address(placeholder=args.placeholder_base)],
+                "azure_gallery": {
+                    "resource_group": gallery["resource_group_name"],
+                    "name": gallery["gallery_name"],
+                    "image_name": image.name,
+                    "image_version": gallery["image_version"],
+                },
+            }
+            if image.base:
+                packer_vars["azure_base_image_name"] = image.base.name
+            else:
+                packer_vars["azure_base"] = image.spec["azure"]["base"]
+        elif image.base:
             disk, checksum = base_disk(image, args.target, placeholder=args.placeholder_base)
             packer_vars |= {"base_image": str(disk), "base_image_checksum": checksum}
         else:
             packer_vars |= {
                 "iso_urls": image.spec["iso"]["urls"],
                 "iso_checksum": f"sha256:{image.spec['iso']['sha256']}",
-                "hardening_vars_file": str(hardening_file.resolve()),
-                "hardening_tags": profile.tag,
             }
+        if not image.base:
+            packer_vars |= {"hardening_vars_file": str(hardening_file.resolve()), "hardening_tags": profile.tag}
         (work / "build.pkrvars.json").write_text(json.dumps(packer_vars, indent=2) + "\n", encoding="utf-8")
 
     exceptions = [
@@ -1276,6 +1490,8 @@ def cmd_render(args: argparse.Namespace) -> None:
     if image.base:
         base_record = OUTPUT / image.base.name / args.target / "image.json"
         record["base"] = json.loads(base_record.read_text(encoding="utf-8")) if base_record.is_file() else {"image": image.base.name}
+    elif args.target == AZURE_TARGET:
+        record["marketplace_image"] = image.spec["azure"]["base"]
     else:
         record["iso"] = image.spec["iso"]
     record["tools"] = [{"name": t["name"], "method": t["method"], "version": t.get("version", "base image repositories")} for t in tools]
@@ -1300,6 +1516,97 @@ def git_head() -> str | None:
         return None
     dirty = git("status", "--porcelain", cwd=ROOT)
     return f"{commit}{'-dirty' if dirty else ''}"
+
+
+def cmd_azure_vars(args: argparse.Namespace) -> None:
+    """Write the gallery stage's image definitions as Terraform variables (JSON)."""
+    names = args.images or [n for n in image_names() if AZURE_TARGET in Image.load(n).targets()]
+    images = {}
+    for name in names:
+        image = Image.load(name)
+        if AZURE_TARGET not in image.targets():
+            raise Failure(f"{name} has no {AZURE_TARGET} source")
+        images[name] = azure_definition(image)
+    settings = azure_settings()
+    tfvars = {
+        "images": images,
+        "location": settings["location"],
+        "gallery_sharing": settings["gallery_sharing"],
+        "security_type": settings["security_type"],
+        "run_id": args.run_id,
+        "tags": settings["tags"],
+    } | azure_names(args.run_id)
+    Path(args.output).write_text(json.dumps(tfvars, indent=2) + "\n", encoding="utf-8")
+    print(f"{args.output}: {', '.join(images) or 'no images'}", file=sys.stderr)
+
+
+def marketplace_versions(base: dict, location: str) -> list[str]:
+    """Every version of a Marketplace image in a region, oldest first, from the Azure CLI (retried)."""
+    argv = ["az", "vm", "image", "list", "--all", "--location", location, "--publisher", base["publisher"],
+            "--offer", base["offer"], "--sku", base["sku"], "--query", "[].version", "--output", "json"]
+    for attempt in range(1, NETWORK_ATTEMPTS + 1):
+        result = subprocess.run(argv, capture_output=True, text=True)
+        if result.returncode == 0:
+            versions = {str(v) for v in json.loads(result.stdout or "[]")}
+            return sorted(versions, key=lambda v: [int(n) if n.isdigit() else n for n in re.split(r"[.]", v)])
+        if attempt == NETWORK_ATTEMPTS:
+            raise Failure(f"az vm image list failed: {result.stderr.strip()}")
+        retry_wait(attempt, "listing Marketplace image versions", result.stderr.strip()[:200])
+    return []
+
+
+def cmd_pin_azure(args: argparse.Namespace) -> None:
+    """Pin each golden image's Marketplace base to its newest version, as pin-tools does for tools."""
+    location = azure_settings()["location"]
+    names = args.images or [n for n in image_names() if (Image.load(n).spec.get("azure") or {}).get("base")]
+    for name in names:
+        image = Image.load(name)
+        base = (image.spec.get("azure") or {}).get("base")
+        if not base:
+            raise Failure(f"{name} has no azure.base to pin")
+        versions = marketplace_versions(base, location)
+        if not versions:
+            raise Failure(f"{name}: {base['publisher']}:{base['offer']}:{base['sku']} has no versions in {location}")
+        newest = versions[-1]
+        if newest == str(base["version"]):
+            print(f"{name}: {base['offer']}:{base['sku']} {newest} is the newest", file=sys.stderr)
+            continue
+        path = image.path / "image.yml"
+        text = path.read_text(encoding="utf-8")
+        updated, count = re.subn(r"^(    version: )" + re.escape(str(base["version"])) + r"$", lambda m: m.group(1) + newest, text, count=1, flags=re.MULTILINE)
+        if count != 1:
+            raise Failure(f"{path.relative_to(ROOT)}: could not find azure.base.version {base['version']} to update")
+        path.write_text(updated, encoding="utf-8")
+        print(f"{name}: pinned {base['offer']}:{base['sku']} to {newest} (was {base['version']})", file=sys.stderr)
+
+
+def cmd_azure_smoke_vars(args: argparse.Namespace) -> None:
+    """Write the smoke test stage's Terraform variables for one image (JSON)."""
+    image = Image.load(args.image)
+    if AZURE_TARGET not in image.targets():
+        raise Failure(f"{image.name} has no {AZURE_TARGET} source")
+    settings, gallery = azure_settings(), azure_gallery()
+    prefix, short = settings["name_prefix"], settings["location_short"]
+    # VM and host names: the image's name without dots, which would make an odd hostname.
+    stem = f"{prefix}-{short}-smoke-{image.name.replace('.', '')}"
+    tfvars = {
+        "location": gallery["location"],
+        "resource_group_id": gallery["gallery_id"].split("/providers/")[0],
+        "source_image_id": f"{gallery['gallery_id']}/images/{image.name}/versions/{gallery['image_version']}",
+        "vm_name": f"vm-{stem}"[:64],
+        "vm_size": settings["smoke_vm_size"],
+        "network_name": f"vnet-{stem}",
+        "nsg_name": f"nsg-{stem}",
+        "public_ip_name": f"pip-{stem}",
+        "allowed_address": public_address(),
+        "tags": settings["tags"] | {"RunId": args.run_id, "Image": image.name},
+    }
+    Path(args.output).write_text(json.dumps(tfvars, indent=2) + "\n", encoding="utf-8")
+
+
+def cmd_azure_names(args: argparse.Namespace) -> None:
+    """Print one of the names a run makes, for the scripts."""
+    print(azure_names(args.run_id)[args.name])
 
 
 def cmd_validate(args: argparse.Namespace) -> None:
@@ -1340,7 +1647,7 @@ def validate_role_image(image: Image) -> list[str]:
     base = Image.load(name)
     if base.base:
         problems.append(f"image.yml base {name} is a role image; build on a golden image")
-    for key in ("iso", "hardening"):
+    for key in ("iso", "hardening", "azure"):
         if key in spec:
             problems.append(f"image.yml {key}: a role image takes it from its base, {name}")
     if (image.path / "hardening").exists():
@@ -1369,6 +1676,15 @@ def validate_image(image: Image, entries: list[Entry]) -> list[str]:
             problems.append(f"image.yml hardening.{key}.commit must be a full commit hash")
 
     targets = image.targets()
+    if AZURE_TARGET in targets:
+        base = (spec.get("azure") or {}).get("base") or {}
+        for key in ("publisher", "offer", "sku", "version"):
+            if not isinstance(base.get(key), str) or not base[key]:
+                problems.append(f"image.yml azure.base.{key}: the {AZURE_TARGET} target needs the Marketplace image it starts from, pinned")
+        if str(base.get("version", "")).lower() == "latest":
+            problems.append("image.yml azure.base.version must be a version, not latest")
+    elif "azure" in spec:
+        problems.append(f"image.yml azure: there is no {AZURE_TARGET} source to use it")
     hardening = image.path / "hardening"
     files = sorted(p.stem for p in hardening.glob("*.yml") if p.stem != "common")
     for target in targets:
@@ -1437,7 +1753,7 @@ def validate_image(image: Image, entries: list[Entry]) -> list[str]:
             else:
                 check_exception(where, entry_id, target)
                 entry = find_entry(entries, entry_id)
-                allowed = allowed_findings(entry, [image.name]) if entry else None
+                allowed = allowed_findings(entry, [image.name], target) if entry else None
                 if isinstance(keep, list) and sorted(allowed or []) != sorted(map(str, keep)):
                     problems.append(f"{where}: keep {sorted(map(str, keep))} must match {entry_id} findings.allowed {sorted(map(str, allowed or []))}")
     return problems
@@ -1717,7 +2033,7 @@ def cmd_gate(args: argparse.Namespace) -> None:
             text = "\n".join(r.get("summary-line") or "" for c in image_covers(entry, image, args.target) for r in failing.get(c, []))
             text = text.replace('\\"', '"').replace("\\n", "\n")
             found = set(re.findall(str(entry.findings.get("pattern")), text))
-            allowed = set(allowed_findings(entry, image.lineage) or [])
+            allowed = set(allowed_findings(entry, image.lineage, args.target) or [])
             if found - allowed:
                 problems.append(f"{entry.id} accepts {', '.join(sorted(allowed))}, but the audit also found {', '.join(sorted(found - allowed))}")
             if allowed - found:
@@ -1827,6 +2143,27 @@ def main() -> int:
     sub.add_argument("--ssh-key", help="the build's private key; omit to render the hardening vars and tool list only")
     sub.add_argument("--placeholder-base", action="store_true", help="for packer validate: allow a role image's base to be unbuilt")
     sub.set_defaults(func=cmd_render)
+
+    sub = commands.add_parser("azure-vars", help="write the Azure gallery stage's image definitions as Terraform variables")
+    sub.add_argument("images", nargs="*", help="the images to define (default: every image with an azure-arm source)")
+    sub.add_argument("--output", required=True, help="the .tfvars.json file to write")
+    sub.add_argument("--run-id", required=True, help="the run's id, in every name it makes: letters and digits")
+    sub.set_defaults(func=cmd_azure_vars)
+
+    sub = commands.add_parser("pin-azure", help="pin each golden image's Marketplace base to its newest version")
+    sub.add_argument("images", nargs="*")
+    sub.set_defaults(func=cmd_pin_azure)
+
+    sub = commands.add_parser("azure-smoke-vars", help="write the Azure smoke test stage's Terraform variables for an image")
+    sub.add_argument("image")
+    sub.add_argument("--run-id", required=True)
+    sub.add_argument("--output", required=True, help="the .tfvars.json file to write")
+    sub.set_defaults(func=cmd_azure_smoke_vars)
+
+    sub = commands.add_parser("azure-names", help="print a name an Azure run makes, such as its resource group's")
+    sub.add_argument("--run-id", required=True)
+    sub.add_argument("--name", required=True, choices=["resource_group_name", "gallery_name"])
+    sub.set_defaults(func=cmd_azure_names)
 
     sub = commands.add_parser("validate", help="check image definitions, hardening profiles and the exception registry")
     sub.add_argument("images", nargs="*")

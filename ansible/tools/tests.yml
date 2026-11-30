@@ -1,0 +1,14 @@
+---
+# One tool's own tests, in the test's last play: the test role its catalogue entry names under
+# `tests`, pinned like the tool's own role, with that entry's `vars`. Each test role records its
+# results for the report role that runs after them all.
+- name: "Set the variables for the tests of {{ tool.name }}"
+  ansible.builtin.set_fact:
+    "{{ item.key }}": "{{ item.value }}"
+  loop: "{{ tool.tests.role_vars | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+
+- name: "Run the test role of {{ tool.name }}"
+  ansible.builtin.include_role:
+    name: "{{ tool.tests.role_path }}"

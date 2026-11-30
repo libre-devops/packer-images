@@ -1,6 +1,6 @@
 build {
   name    = "azdo-agent-rhel-9"
-  sources = ["source.qemu.image"]
+  sources = ["source.qemu.image", "source.azure-arm.image"]
 
   # Base: wait for first boot and patch, since the base image may be days old.
   provisioner "ansible" {
@@ -37,7 +37,9 @@ build {
     strip_path = true
   }
 
+  # Only the qemu target writes files; the azure-arm target's output is the version in the gallery.
   post-processor "checksum" {
+    only           = ["qemu.image"]
     checksum_types = ["sha256"]
     output         = "${var.output_directory}/{{.BuildName}}.{{.ChecksumType}}"
   }
