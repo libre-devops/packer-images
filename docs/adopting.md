@@ -25,6 +25,7 @@ and gives you the audit report for each image before anything touches a cloud.
 | Tags on everything a run makes | `azure.yml`: `tags` | `Application: packer-images` |
 | Time servers (besides the Azure host's clock) | `ansible/base.yml`: `base_time_servers` | the lockdown roles' public pool |
 | Sizes of the CIS volumes | `ansible/base.yml`: `base_cis_volumes` | the installers' layouts: `/var` 6 GiB, `/var/log` 3 GiB, the rest 2 GiB |
+| Size of the root filesystem, which holds `/opt`, on the `azure-arm` target (the Marketplace images' are 2 to 2.5 GiB) | `ansible/base.yml`: `base_root_size` | the installer's root volume, 12 GiB |
 | Which tools each image carries | each image's `image.yml` `tools`, from the catalogue in `tools/tools.yml` | see each image's README |
 
 In CI, any `azure.yml` setting except `tags` can be overridden for a run with an environment

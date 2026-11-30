@@ -11,7 +11,9 @@
 # OS disk bigger than the Marketplace image's (azure.yml os_disk_size_gb), and the volumes take the
 # free space at its end: the LVM partition an LVM image already has (Red Hat's) grows into it, or a
 # new partition gets a volume group of its own (Canonical's image, whose build VM is told not to
-# grow its root partition first).
+# grow its root partition first). Both images' root filesystems, which hold /opt, are too small for
+# the tools, so the root grows to base_root_size first: Canonical's root partition, or Red Hat's
+# root logical volume.
 
 - name: Find which CIS paths are already separate mounts
   ansible.builtin.command: findmnt --noheadings --output TARGET --list
@@ -28,6 +30,7 @@
   vars:
     # Every size in base_cis_volumes is in GiB ("2g").
     base_cis_needed_mib: "{{ base_cis_carve | map(attribute='size') | map('regex_replace', '[gG]$', '') | map('int') | sum * 1024 }}"
+    base_cis_root_mib: "{{ (base_root_size | regex_replace('[gG]$', '') | int) * 1024 }}"
   block:
     - name: Install the volume tools
       ansible.builtin.package:
@@ -107,6 +110,60 @@
           {{ base_cis_pvs.stdout_lines | map('trim') | select('match', '^' ~ (base_cis_last_device | regex_escape) ~ ',')
              | map('regex_replace', '^[^,]*,', '') | first | default('') }}
 
+    # Canonical's image: root is the last partition and only 2.5 GiB (measured on 30 November 2026),
+    # and the build VM keeps it from growing (azure-arm/build-user-data), so a tool of any size, such
+    # as mdatp's 479 MB in /opt, has no room. Grow it to base_root_size first, the QEMU installer's
+    # root, and carve the volumes in the space after it.
+    # By device number: the kernel can list the root filesystem's source as /dev/root.
+    - name: Find the root filesystem's device number and type
+      ansible.builtin.command: findmnt --noheadings --output MAJ:MIN,FSTYPE --mountpoint /
+      register: base_cis_root
+      changed_when: false
+
+    - name: Find the last partition's device number
+      ansible.builtin.command:
+        argv: [lsblk, --noheadings, --nodeps, --output, "MAJ:MIN", "{{ base_cis_last_device }}"]
+      register: base_cis_last_devno
+      changed_when: false
+
+    - name: Grow the root partition to its size
+      when:
+        - base_cis_last_vg | length == 0
+        - base_cis_disk_info.disk.table == 'gpt'
+        - base_cis_root.stdout.split()[0] == base_cis_last_devno.stdout | trim
+        - (base_cis_last.size | float) < (base_cis_root_mib | float)
+      block:
+        # parted will not resize a mounted partition in script mode ("Partition /dev/sda1 is being
+        # used"), so growpart, as cloud-init uses, which can only grow to a share of the disk: the
+        # share left free is rounded down, so root ends up at least base_root_size.
+        - name: Grow the root partition
+          ansible.builtin.command:
+            argv: [growpart, "--free-percent={{ base_cis_root_free_percent }}", "{{ base_cis_disk }}", "{{ base_cis_last.num }}"]
+          vars:
+            base_cis_root_free_percent: >-
+              {{ (100 * ((base_cis_disk_info.disk.size | float) - (base_cis_last.begin | float) - (base_cis_root_mib | float))
+                  / (base_cis_disk_info.disk.size | float)) | round(0, 'floor') | int }}
+          register: base_cis_root_growpart
+          changed_when: base_cis_root_growpart.rc == 0
+
+        - name: Grow the root filesystem into it
+          community.general.filesystem:
+            dev: "{{ base_cis_last_device }}"
+            fstype: "{{ base_cis_root.stdout.split()[1] }}"
+            resizefs: true
+
+        - name: Read the OS disk's partitions again
+          community.general.parted:
+            device: "{{ base_cis_disk }}"
+            unit: MiB
+            state: info
+          register: base_cis_disk_info
+
+        - name: Note the last partition and the free space after it again
+          ansible.builtin.set_fact:
+            base_cis_last: "{{ base_cis_disk_info.partitions | sort(attribute='end') | last }}"
+            base_cis_free_mib: "{{ (base_cis_disk_info.disk.size - (base_cis_disk_info.partitions | map(attribute='end') | max)) | int }}"
+
     # Red Hat's LVM image: grow its LVM partition into the free space, and use its volume group.
     # growpart says NOCHANGE, with exit code 1, when cloud-init has already grown it.
     - name: Grow the image's LVM partition into the free space
@@ -123,6 +180,44 @@
           ansible.builtin.command:
             argv: [pvresize, "{{ base_cis_last_device }}"]
           changed_when: true
+
+        # Red Hat's root logical volume, which holds /opt, is about 2 GiB (1,467 MiB free after
+        # mdatp's 432 MiB, measured on 30 November 2026), too small for the CI role images' tools.
+        # Found by device number, as above; lvs prints "<name>,<major>,<minor>,<size in MiB>".
+        - name: Read the volume group's logical volumes
+          ansible.builtin.command:
+            argv:
+              - lvs
+              - --noheadings
+              - --separator
+              - ","
+              - --units
+              - m
+              - --nosuffix
+              - --options
+              - lv_name,lv_kernel_major,lv_kernel_minor,lv_size
+              - "{{ base_cis_last_vg }}"
+          register: base_cis_lvs
+          changed_when: false
+
+        - name: Note the root filesystem's logical volume, if it is in the volume group
+          ansible.builtin.set_fact:
+            base_cis_root_lv: >-
+              {{ base_cis_lvs.stdout_lines | map('trim')
+                 | select('match', '^[^,]+,' ~ (base_cis_root.stdout.split()[0] | replace(':', ',')) ~ ',')
+                 | map('split', ',') | first | default([]) }}
+
+        # lvs marks a size it rounds with "<".
+        - name: Grow the root logical volume to its size
+          when:
+            - base_cis_root_lv | length == 4
+            - (base_cis_root_lv[3] | regex_replace('[^0-9.]', '') | float) < (base_cis_root_mib | float)
+          community.general.lvol:
+            vg: "{{ base_cis_last_vg }}"
+            lv: "{{ base_cis_root_lv[0] }}"
+            size: "{{ base_root_size }}"
+            shrink: false
+            resizefs: true
 
         - name: Use the image's volume group
           ansible.builtin.set_fact:

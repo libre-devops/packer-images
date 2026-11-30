@@ -57,8 +57,8 @@ exceptions for them:
 
 | Image | Marketplace base | Volumes |
 |---|---|---|
-| `rhel-9` | Red Hat `RedHat:RHEL:9-lvm-gen2` (pay as you go, no plan) | its LVM partition grows into the rest of the bigger OS disk, and the paths it keeps on the root filesystem are carved in its volume group |
-| `ubuntu-24.04` | Canonical `ubuntu-24_04-lts:server` (generation 2) | Canonical has no LVM image, so the build VM's root partition is kept from growing, and a new partition in the rest of the bigger OS disk gets a volume group for `/tmp`, `/var`, `/var/log`, `/var/log/audit`, `/home` and `/var/tmp`. Never a data disk: Terraform's `azurerm_linux_virtual_machine` cannot make a VM from an image that carries one |
+| `rhel-9` | Red Hat `RedHat:RHEL:9-lvm-gen2` (pay as you go, no plan) | its LVM partition grows into the rest of the bigger OS disk, its root logical volume (about 2 GiB, and it holds `/opt`) grows to `base_root_size`, and the paths it keeps on the root filesystem are carved in its volume group |
+| `ubuntu-24.04` | Canonical `ubuntu-24_04-lts:server` (generation 2) | Canonical has no LVM image, so the build VM's root partition (2.5 GiB) is kept from growing on its own, the build grows it to `base_root_size`, and a new partition in the rest of the bigger OS disk gets a volume group for `/tmp`, `/var`, `/var/log`, `/var/log/audit`, `/home` and `/var/tmp`. Never a data disk: Terraform's `azurerm_linux_virtual_machine` cannot make a VM from an image that carries one |
 
 Role images build on their golden image's version in the gallery, as they build on the base qcow2
 under QEMU.
@@ -99,6 +99,7 @@ a suppression to the build, using what identifies it, and keep the alerts for ev
 | Truncates every log, clears the journal, deletes shell history and the package caches | So the image carries nothing of the build, and every VM starts with clean logs | Defender for Cloud, XDR and Sentinel: log or history clearing, a defence evasion technique (MITRE ATT&CK T1070) |
 | Deletes the build account and its sudo rule, and runs `waagent -deprovision+user` | The image must not carry the build's account or credentials; deprovisioning is how Azure generalises a Linux VM | Account deletion, and changes to sudoers |
 | Resets the machine ID, SSH host keys and cloud-init state | Every VM made from the image must get its own | Changes to SSH host keys |
+| On the smoke test VM, when the image carries Defender for Endpoint (`mde-linux`), writes the EICAR test file and runs a quick scan | The tool's own tests (`ansible-role-mde-linux-checks`) prove real-time protection detects and blocks a file | Nothing leaves a VM that is not onboarded, as the image's is not. If Defender for Servers onboards the smoke VM, Defender XDR and Defender for Cloud raise an EICAR test alert |
 
 **Scoping a suppression.** Everything a run makes is tagged (`azure.yml` tags, plus `RunId` and
 `Image`) and named with the `name_prefix` from `azure.yml`; Packer's build VM lives in a resource

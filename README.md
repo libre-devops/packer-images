@@ -182,6 +182,7 @@ With KVM, a build takes 8 to 15 minutes and the test a few more on a 32 core mac
 | `just test <image> [target]` | Boots the built image as a new VM, checks it, audits it and runs the gate. With `KEEP=1` it leaves the VM running and prints how to connect. |
 | `just all <image> [target]` | Build, then test. |
 | `just gate <image> [target]` | Re-runs the gate on the last audit report, for example after editing `exceptions.yml`. |
+| `just report <image> [target]` | Prints the last test's results: the audit summary, and the report of the tools' own tests from `ansible-role-test-results-report`, with the path of its HTML page. In GitHub Actions it adds the audit summary to the job's summary, where the test report puts its own, and the workflow keeps both reports' files, the HTML page included, as an artifact. |
 | `just exceptions` | Lists the exception registry, soonest review first. |
 | `just docs` | Writes each image's README from its `image.yml`, `hardening/` and the exception registry. |
 | `just pin-tools [tool...]` | Pins the tools in `tools/tools.yml`: each archive's SHA-256, checked against the vendor's checksums, and each Python tool's hash-locked requirements. Run it after Renovate bumps a tool. |

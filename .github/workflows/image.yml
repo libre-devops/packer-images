@@ -82,7 +82,14 @@ jobs:
           TARGET: ${{ inputs.target }}
         run: uvx --from "rust-just==${JUST_VERSION}" just test "$IMAGE" "$TARGET"
 
-      - name: Keep the build record and audit report
+      - name: Publish the test results
+        if: always()
+        env:
+          IMAGE: ${{ inputs.image }}
+          TARGET: ${{ inputs.target }}
+        run: uvx --from "rust-just==${JUST_VERSION}" just report "$IMAGE" "$TARGET"
+
+      - name: Keep the build record, audit report and tool test report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -92,5 +99,6 @@ jobs:
             output/${{ inputs.image }}/${{ inputs.target }}/*.sha256
             output/${{ inputs.image }}/${{ inputs.target }}/hardening.yml
             output/${{ inputs.image }}/${{ inputs.target }}/audit/
+            output/${{ inputs.image }}/${{ inputs.target }}/tests/
           if-no-files-found: ignore
           retention-days: 90

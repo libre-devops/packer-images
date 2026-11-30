@@ -129,6 +129,9 @@ ANSIBLE_CONFIG="$repo/ansible.cfg" ansible-playbook \
 	-e "@$workdir/hardening.yml" \
 	-e "@$workdir/tools.yml" \
 	-e image_target="$target" \
+	-e image_name="$image" \
+	-e image_commit="$(git -C "$repo" describe --always --dirty --abbrev=12 2>/dev/null || echo unknown)" \
+	-e image_run_url="${GITHUB_RUN_ID:+$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID}" \
 	-e verify_audit_archive="$("${images[@]}" audit-archive "$image")" \
 	-e verify_audit_binary="$("${images[@]}" audit-binary "$image")" \
 	-e verify_audit_output="$out/audit/" \

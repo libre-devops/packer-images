@@ -240,4 +240,9 @@
             name: "{{ image_test_report_role }}"
           vars:
             test_results_report_dir: "{{ verify_tests_output }}"
-            test_results_report_title: "Tests of the tools in the image"
+            # The report is published, so it says what it is for: the image, the target, the
+            # commit it was built from (-dirty with local changes) and, in a pipeline, the run.
+            test_results_report_title: "Tests of the tools in {{ image_name | default('the image') }} ({{ image_target }})"
+            test_results_report_properties: >-
+              {{ {'image': image_name | default(''), 'target': image_target, 'commit': image_commit | default(''),
+                  'run': image_run_url | default('')} | dict2items | rejectattr('value', 'equalto', '') | items2dict }}

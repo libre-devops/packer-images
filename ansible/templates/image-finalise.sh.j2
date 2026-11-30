@@ -30,7 +30,16 @@ journalctl --rotate >/dev/null 2>&1 || true
 journalctl --vacuum-time=1s >/dev/null 2>&1 || true
 find /var/log -type f \( -name '*.gz' -o -name '*.[0-9]' -o -name '*.old' \) -delete
 find /var/log -type f -exec truncate -s 0 {} +
-rm -rf /var/lib/apt/lists/* /var/cache/dnf/* /tmp/* /var/tmp/* /root/.bash_history /root/.ansible
+rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/* /root/.bash_history /root/.ansible
+
+# dnf's cache, except the keys dnf imported for a repository that checks its metadata's signature
+# (repo_gpgcheck, such as Microsoft's from mde-linux): dnf keeps them in the repository's cache
+# directory, as pubring, and without them every dnf command on a VM from the image asks to import
+# them again and fails where nothing can answer ("repomd.xml GPG signature verification error").
+if [ -d /var/cache/dnf ]; then
+	find /var/cache/dnf -mindepth 1 -maxdepth 1 ! -type d -exec rm -f {} +
+	find /var/cache/dnf -mindepth 2 -maxdepth 2 ! -name pubring -exec rm -rf {} +
+fi
 
 # Hand the free space back, so the image stays small.
 fstrim --all || true

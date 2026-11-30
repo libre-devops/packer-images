@@ -30,6 +30,10 @@
       # audit log directory 0750 or stricter.
       - {path: /var/log/audit, name: var_log_audit, size: 2g, mode: "0750"}
     base_cis_volume_group: vgcis
+    # The root filesystem's size on the azure-arm target, the QEMU installer's root volume. The
+    # Marketplace images' roots, which hold /opt, are too small for the tools (Canonical's root
+    # partition 2.5 GiB, Red Hat's root logical volume about 2 GiB), so the carving grows them.
+    base_root_size: 12g
 
     # Time servers on the azure-arm target, besides the host's clock (azure/time.yml). The lockdown
     # roles' own defaults; point them at an organisation's servers to adopt the images elsewhere.

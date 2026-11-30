@@ -86,6 +86,11 @@ test image target="qemu": deps
 # Build, then test.
 all image target="qemu": (build image target) (test image target)
 
+# Print an image's test results, the audit summary and the tools' test report, and in GitHub
+# Actions add the audit summary to the job's summary beside the test report's: just report ubuntu-24.04
+report image target="qemu":
+    scripts/report.sh '{{ image }}' '{{ target }}'
+
 # Re-run the audit gate on the last test's report, for example after editing exceptions.yml.
 gate image target="qemu":
     {{ images }} gate '{{ image }}' '{{ target }}' "$(find 'output/{{ image }}/{{ target }}/audit' -maxdepth 1 -name '*.json' -print -quit)" --summary 'output/{{ image }}/{{ target }}/audit/summary.md'
