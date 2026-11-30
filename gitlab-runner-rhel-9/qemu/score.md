@@ -543,13 +543,13 @@ AlmaLinux 9.9 (x86_64), kernel 5.14.0-741.27.1.el9_9.x86_64.
 
 | Property | Value |
 |---|---|
-| commit | f3f15233a7cb |
+| commit | 0fd24d0002d5 |
 | content | SCAP Security Guide 0.1.82 |
 | gate | CIS Level 1 Server at least 85%, raw |
 | image | gitlab-runner-rhel-9 |
-| run | https://github.com/libre-devops/packer-images/actions/runs/46491925087 |
+| run | https://github.com/libre-devops/packer-images/actions/runs/46521196007 |
 | target | qemu |
 
 ---
 
-Generated 2026-11-30T19:40:45Z by libre_devops.test_results_report. Outcomes: **Failed** and **Error** count against the verdict; Warning is a failure below the severity threshold; Waived is a failure a waiver accepts; Skipped did not run. The JSON report has every field.
+Generated 2026-11-30T22:17:53Z by libre_devops.test_results_report. Outcomes: **Failed** and **Error** count against the verdict; Warning is a failure below the severity threshold; Waived is a failure a waiver accepts; Skipped did not run. The JSON report has every field.
