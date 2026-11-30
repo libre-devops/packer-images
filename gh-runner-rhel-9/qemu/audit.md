@@ -72,7 +72,7 @@ AlmaLinux 9.9 (x86_64), kernel 5.14.0-741.27.1.el9_9.x86_64.
 | audit | RHEL9-CIS-Audit 82a1ab34d5e1 |
 | benchmark | CIS RHEL9 2.0.0 |
 | exceptions | exceptions.yml, as waivers: the gate also checks review dates and accepted findings |
-| goss checks | Count: 620, Failed: 11, Skipped: 3, Duration: 30.346s |
+| goss checks | Count: 620, Failed: 11, Skipped: 3, Duration: 26.812s |
 
 | Check | Severity | Outcome | Detail | Metrics |
 |---|---|---|---|---|
@@ -314,11 +314,11 @@ AlmaLinux 9.9 (x86_64), kernel 5.14.0-741.27.1.el9_9.x86_64.
 
 | Property | Value |
 |---|---|
-| commit | f3f15233a7cb |
+| commit | 0fd24d0002d5 |
 | image | gh-runner-rhel-9 |
-| run | https://github.com/libre-devops/packer-images/actions/runs/46491925495 |
+| run | https://github.com/libre-devops/packer-images/actions/runs/46521196061 |
 | target | qemu |
 
 ---
 
-Generated 2026-11-30T19:42:37Z by libre_devops.test_results_report. Outcomes: **Failed** and **Error** count against the verdict; Warning is a failure below the severity threshold; Waived is a failure a waiver accepts; Skipped did not run. The JSON report has every field.
+Generated 2026-11-30T22:17:17Z by libre_devops.test_results_report. Outcomes: **Failed** and **Error** count against the verdict; Warning is a failure below the severity threshold; Waived is a failure a waiver accepts; Skipped did not run. The JSON report has every field.
