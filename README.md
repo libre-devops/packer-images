@@ -5,7 +5,7 @@ The latest results of each image's pipeline on `main`, which CI commits here wit
 | Image | Target | CIS Level 1 Server | CIS Level 2 Server | CIS audit gate | Tools' tests | Measured | Commit |
 |---|---|---:|---:|---|---|---|---|
 | [azdo-agent-rhel-9](azdo-agent-rhel-9/qemu) | qemu | 89.7% | 73.6% | Passed |  | 30 November 2026 | [`f3f15233a7cb`](https://github.com/libre-devops/packer-images/commit/f3f15233a7cb) |
-| [azdo-agent-ubuntu-24.04](azdo-agent-ubuntu-24.04/qemu) | qemu | 88.7% | 85.5% | Passed |  | 30 November 2026 | [`f3f15233a7cb`](https://github.com/libre-devops/packer-images/commit/f3f15233a7cb) |
+| [azdo-agent-ubuntu-24.04](azdo-agent-ubuntu-24.04/qemu) | qemu | 88.7% | 85.5% | Passed |  | 30 November 2026 | [`0fd24d0002d5`](https://github.com/libre-devops/packer-images/commit/0fd24d0002d5) |
 | [gh-runner-rhel-9](gh-runner-rhel-9/qemu) | qemu | 89.7% | 73.6% | Passed |  | 30 November 2026 | [`f3f15233a7cb`](https://github.com/libre-devops/packer-images/commit/f3f15233a7cb) |
 | [gh-runner-ubuntu-24.04](gh-runner-ubuntu-24.04/qemu) | qemu | 88.7% | 85.5% | Passed |  | 30 November 2026 | [`f3f15233a7cb`](https://github.com/libre-devops/packer-images/commit/f3f15233a7cb) |
 | [gitlab-runner-rhel-9](gitlab-runner-rhel-9/qemu) | qemu | 89.7% | 73.6% | Passed |  | 30 November 2026 | [`f3f15233a7cb`](https://github.com/libre-devops/packer-images/commit/f3f15233a7cb) |
