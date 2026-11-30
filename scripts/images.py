@@ -1195,12 +1195,53 @@ def cmd_pin_tools(args: argparse.Namespace) -> None:
                 if count != 1:
                     raise Failure(f"tools/tools.yml {name}: no commit line to update for {repo_name(str(pin['repo']))}")
                 print(f"{name}: {repo_name(str(pin['repo']))} {pin['version']} is {commit[:12]}", file=sys.stderr)
+            for module in (tool.get("vars") or {}).get("openvox_modules") or []:
+                updated = pin_forge_module(name, updated, module)
             text = text.replace(block, updated, 1)
     CATALOGUE.write_text(text, encoding="utf-8")
     if not args.tools:
         pin_report_role()
         if args.force or not ssg_current():
             pin_ssg()
+
+
+# The Puppet Forge's API, which lists each release archive's SHA-256.
+FORGE_API = "https://forgeapi.puppet.com"
+
+
+def forge_module_sha256(slug: str, version: str) -> str:
+    """A Forge release archive's SHA-256, once the archive downloaded matches what the Forge
+    lists for it."""
+    listed = get_json(f"{FORGE_API}/v3/releases/{slug}-{version}").get("file_sha256")
+    if not re.fullmatch(r"[0-9a-f]{64}", str(listed or "")):
+        raise Failure(f"the Forge lists no SHA-256 for {slug} {version}")
+    with tempfile.TemporaryDirectory() as tmp:
+        archive = Path(tmp) / f"{slug}-{version}.tar.gz"
+        download(f"{FORGE_API}/v3/files/{slug}-{version}.tar.gz", archive)
+        actual = hashlib.sha256(archive.read_bytes()).hexdigest()
+    if actual != listed:
+        raise Failure(f"{slug} {version}: the archive's SHA-256 is {actual}, but the Forge lists {listed}")
+    return actual
+
+
+def pin_forge_module(tool: str, block: str, module: dict) -> str:
+    """Writes a Forge module's SHA-256 into its entry in a role tool's openvox_modules."""
+    slug = str(module.get("name", "")).replace("/", "-")
+    version = str(module.get("version", ""))
+    digest = forge_module_sha256(slug, version)
+    pattern = rf'(- name: {re.escape(str(module["name"]))}\n(?:\s+#.*\n)*\s+version: {re.escape(version)}\n\s+sha256: )"?[0-9a-f]*"?'
+    updated, count = re.subn(pattern, lambda match: f'{match.group(1)}"{digest}"', block, count=1)
+    if count != 1:
+        raise Failure(f"tools/tools.yml {tool}: no sha256 line to update for {slug} {version}")
+    print(f"{tool}: {slug} {version} is SHA-256 {digest[:16]}... (matches the Forge's)", file=sys.stderr)
+    return updated
+
+
+def get_json(url: str) -> dict:
+    """GET JSON from an API that needs no token, with the usual retries."""
+    with tempfile.TemporaryDirectory() as tmp:
+        download(url, Path(tmp) / "response.json")
+        return json.loads((Path(tmp) / "response.json").read_text(encoding="utf-8"))
 
 
 def tag_commit(repo: str, version: str) -> str:
@@ -1423,7 +1464,14 @@ def cmd_render(args: argparse.Namespace) -> None:
         "---\n# Rendered by scripts/images.py from tools/tools.yml for {0}. Do not edit.\n{1}".format(
             image.name,
             yaml.safe_dump(
-                {"image_tools": tools, "image_environment": environment, "image_test_report_role": str(pinned_role_dir(str(report_role()["repo"])))},
+                # image_name is there for a role tool's variables to use, as image_target is
+                # (Packer passes it): libre_devops.openvox records both as facts.
+                {
+                    "image_name": image.name,
+                    "image_tools": tools,
+                    "image_environment": environment,
+                    "image_test_report_role": str(pinned_role_dir(str(report_role()["repo"]))),
+                },
                 sort_keys=False,
             ),
         ),
@@ -1892,6 +1940,7 @@ def tools_section(image: Image, when: str) -> list[str]:
         "python": "own Python environment, hash-locked requirements",
         "tenv": "through tenv, HashiCorp's signature checked",
         "directory": "a directory the image makes, owned by root and a group",
+        "role": "an Ansible role, pinned to its release and the commit it must resolve to",
     }
     lines = [
         "## Tools",

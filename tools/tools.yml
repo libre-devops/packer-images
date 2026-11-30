@@ -378,3 +378,73 @@ tools:
       vars:
         mde_linux_checks_onboarded: false
     check: mdatp version
+
+  # OpenVox, masterless, from libre_devops.openvox: the agent from Vox Pupuli's signed
+  # repository, the Libre DevOps Puppet modules from the Forge, each pinned by its SHA-256
+  # (`just pin-tools openvox` checks it against the Forge's), and Hiera data naming the classes.
+  # The build applies them once with no secrets, so Defender for Endpoint is installed but not
+  # onboarded, and on the qemu target the Azure Arc agent is installed and locked down but not
+  # connected; every VM made from the image applies them again on its first boot, after
+  # cloud-init, with the deployment data cloud-init writes (README, "OpenVox images").
+  openvox:
+    method: role
+    description: OpenVox, masterless, applying the Libre DevOps Puppet modules at build and first boot
+    repo: https://github.com/libre-devops/ansible-role-openvox
+    # renovate: datasource=github-tags depName=libre-devops/ansible-role-openvox
+    version: 1.0.0
+    commit: 04878e2732e2dab5e8e9e4df46f9f060b70e5aaf
+    vars:
+      openvox_collection: openvox8
+      openvox_modules:
+        - name: libredevops-packages_microsoft_com
+          # renovate: datasource=puppet-forge depName=libredevops/packages_microsoft_com
+          version: 1.0.0
+          sha256: "cf3feb27af16538f010d6da76e09b7a123072486179a52b6243b5f550c47ffc5"
+        - name: libredevops-mde_linux
+          # renovate: datasource=puppet-forge depName=libredevops/mde_linux
+          version: 1.0.0
+          sha256: "6bc3e1d29aecaaef14b6fa9a9339cb02ba01e0495a603c5d2cc85c7aa52bf58c"
+        - name: libredevops-azure_arc
+          # renovate: datasource=puppet-forge depName=libredevops/azure_arc
+          version: 1.0.0
+          sha256: "ca8eba07156e48918f7663ab567064f80e762ad52612d55735e4fabb7f25c959"
+      openvox_facts:
+        image_name: "{{ image_name }}"
+        image_target: "{{ image_target }}"
+      openvox_hiera_files:
+        common.yaml:
+          classes: [mde_linux]
+          mde_linux::onboard: false
+          # Real-time protection: without a managed configuration mdatp runs passive.
+          mde_linux::managed_config:
+            antivirusEngine:
+              enforcementLevel: real_time
+        # Azure Arc is for servers outside Azure: Microsoft does not support it on Azure VMs.
+        targets/qemu.yaml:
+          classes: [azure_arc]
+          azure_arc::connect: false
+          azure_arc::extensions_allowlist:
+            - Microsoft.Azure.Monitor/AzureMonitorLinuxAgent
+            - Microsoft.Azure.AzureDefenderForServers/MDE.Linux
+          azure_arc::guest_configuration_enabled: false
+          azure_arc::incoming_connections_enabled: false
+      openvox_apply_now: true
+      openvox_apply_at_boot: first
+      openvox_generalise: true
+    tests:
+      repo: https://github.com/libre-devops/ansible-role-mde-linux-checks
+      # renovate: datasource=github-tags depName=libre-devops/ansible-role-mde-linux-checks
+      version: 1.1.1
+      commit: d887110aa02ebc168bd1c82836bc3e33b3831891
+      vars:
+        mde_linux_checks_onboarded: false
+    # The agent, and the first-boot apply having run (not skipped by its condition) and succeeded,
+    # waiting for it while it is still applying.
+    check:
+      - /opt/puppetlabs/bin/puppet --version
+      - >-
+        sh -c 'for i in $(seq 1 120); do [ "$(systemctl show -p ActiveState --value openvox-first-boot.service)" = activating ] || break; sleep 5; done;
+        systemctl show -p Result -p ConditionResult openvox-first-boot.service'
+    expect:
+      - Result=success
+      - ConditionResult=yes

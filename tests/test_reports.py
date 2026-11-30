@@ -215,3 +215,19 @@ def test_the_index_has_a_row_for_each_image_and_marks_a_score_under_its_bar(tmp_
     assert "**50.0%, under the bar**" in rows[0] and "| 100.0% |" in rows[1]
     assert "1 December 2026" in rows[0]
     assert "No results yet." in images.results_index([])
+
+
+def test_a_forge_modules_sha256_is_written_into_its_entry(monkeypatch):
+    block = (
+        "  openvox:\n    method: role\n    vars:\n      openvox_modules:\n"
+        "        - name: libredevops-mde_linux\n"
+        "          # renovate: datasource=puppet-forge depName=libredevops/mde_linux\n"
+        "          version: 1.0.0\n"
+        '          sha256: ""\n'
+        "        - name: libredevops-azure_arc\n          version: 1.0.0\n          sha256: \"" + "0" * 64 + "\"\n"
+    )
+    monkeypatch.setattr(images, "forge_module_sha256", lambda slug, version: "a" * 64 if slug.endswith("mde_linux") else "b" * 64)
+    updated = images.pin_forge_module("openvox", block, {"name": "libredevops-mde_linux", "version": "1.0.0"})
+    updated = images.pin_forge_module("openvox", updated, {"name": "libredevops-azure_arc", "version": "1.0.0"})
+    assert f'sha256: "{"a" * 64}"' in updated and f'sha256: "{"b" * 64}"' in updated
+    assert "renovate: datasource=puppet-forge" in updated

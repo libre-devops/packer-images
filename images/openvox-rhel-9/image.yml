@@ -1,0 +1,30 @@
+---
+# OpenVox, masterless, on the hardened rhel-9 image: Puppet applies the Libre DevOps modules
+# while the image is built, and again on the first boot of every VM made from it.
+#
+# A role image: it starts from its base's finished disk, so it keeps the
+# base's hardening and takes its audit content and exceptions, and adds the
+# tools listed here from tools/tools.yml.
+
+name: openvox-rhel-9
+description: OpenVox, masterless, with Defender for Endpoint and Azure Arc from the Libre DevOps Puppet modules, on the hardened rhel-9 image
+family: linux
+base: rhel-9
+notes:
+  - >-
+    The image carries the OpenVox agent, the Libre DevOps Puppet modules from the Forge, each
+    pinned by its SHA-256, and Hiera data that says which classes to apply. The build applies
+    them once with no secrets: Defender for Endpoint installed and configured but not onboarded,
+    and on the QEMU target the Azure Arc agent installed and locked down but not connected
+    (Microsoft does not support Azure Arc on Azure VMs).
+  - >-
+    Every VM made from the image applies them again on its first boot, after cloud-init, with
+    the deployment data cloud-init writes to
+    /etc/puppetlabs/code/environments/production/data/local.yaml (root only, 0600): the
+    onboarding package, Azure Arc's service principal and target, or anything else the
+    modules take. That is the only place for secrets; the image has none.
+  - >-
+    Its QEMU target builds on AlmaLinux 9, as rhel-9's does.
+
+tools:
+  - openvox
