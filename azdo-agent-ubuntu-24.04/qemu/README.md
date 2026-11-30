@@ -1,0 +1,14 @@
+# azdo-agent-ubuntu-24.04 (qemu)
+
+The latest results from this image's pipeline on `main`, which CI publishes after each run. Measured on 30 November 2026, 19:44 UTC, from commit [`f3f15233a7cb`](https://github.com/libre-devops/packer-images/commit/f3f15233a7cb) in [this run](https://github.com/libre-devops/packer-images/actions/runs/46491924609), whose artifact keeps the HTML pages, JSON and JUnit for 90 days.
+
+| Result | Outcome |
+|---|---|
+| CIS Level 1 Server score | **88.7%** (321 of 362 rules), at least 85% needed: passed |
+| CIS Level 2 Server score | **85.5%** (336 of 393 rules), reported only |
+| CIS audit gate | Passed |
+
+The scores are OpenSCAP's, with SCAP Security Guide 0.1.82, against the CIS Ubuntu Linux 24.04 LTS Benchmark: the rules passed out of those passed and failed, counting a rule with an exception as failed ([how the score works](https://github.com/libre-devops/packer-images/blob/main/docs/score.md)).
+
+- [The CIS score's report](score.md)
+- [The CIS audit](audit.md): the gate's summary, then the report
