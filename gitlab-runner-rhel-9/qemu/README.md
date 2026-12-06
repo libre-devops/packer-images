@@ -1,6 +1,6 @@
 # gitlab-runner-rhel-9 (qemu)
 
-The latest results from this image's pipeline on `main`, which CI publishes after each run. Measured on 30 November 2026, 22:17 UTC, from commit [`0fd24d0002d5`](https://github.com/libre-devops/packer-images/commit/0fd24d0002d5) in [this run](https://github.com/libre-devops/packer-images/actions/runs/46521196007), whose artifact keeps the HTML pages, JSON and JUnit for 90 days.
+The latest results from this image's pipeline on `main`, which CI publishes after each run. Measured on 6 December 2026, 19:02 UTC, from commit [`0fd24d0002d5`](https://github.com/libre-devops/packer-images/commit/0fd24d0002d5) in [this run](https://github.com/libre-devops/packer-images/actions/runs/47686192726), whose artifact keeps the HTML pages, JSON and JUnit for 90 days.
 
 | Result | Outcome |
 |---|---|
