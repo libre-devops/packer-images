@@ -116,7 +116,7 @@ Failures and errors count against the verdict; warnings are failures below the c
 
 ### test-vm (azdo-agent-rhel-9)
 
-AlmaLinux 9.9 (x86_64), kernel 5.14.0-741.27.1.el9_9.x86_64.
+AlmaLinux 9.9 (x86_64), kernel 5.14.0-741.29.1.el9_9.x86_64.
 
 #### CIS AlmaLinux OS 9 Benchmark for Level 1 - Server (OpenSCAP)
 
@@ -547,9 +547,9 @@ AlmaLinux 9.9 (x86_64), kernel 5.14.0-741.27.1.el9_9.x86_64.
 | content | SCAP Security Guide 0.1.82 |
 | gate | CIS Level 1 Server at least 85%, raw |
 | image | azdo-agent-rhel-9 |
-| run | https://github.com/libre-devops/packer-images/actions/runs/46521196730 |
+| run | https://github.com/libre-devops/packer-images/actions/runs/47666464004 |
 | target | qemu |
 
 ---
 
-Generated 2026-11-30T22:10:56Z by libre_devops.test_results_report. Outcomes: **Failed** and **Error** count against the verdict; Warning is a failure below the severity threshold; Waived is a failure a waiver accepts; Skipped did not run. The JSON report has every field.
+Generated 2026-12-06T15:42:50Z by libre_devops.test_results_report. Outcomes: **Failed** and **Error** count against the verdict; Warning is a failure below the severity threshold; Waived is a failure a waiver accepts; Skipped did not run. The JSON report has every field.
