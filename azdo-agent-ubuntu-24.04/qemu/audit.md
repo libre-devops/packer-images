@@ -50,7 +50,7 @@ These failed, but a waiver accepts them, so they do not count against the verdic
 
 ### test-vm (azdo-agent-ubuntu-24.04)
 
-Ubuntu 24.04 (x86_64), kernel 6.8.0-151-generic.
+Ubuntu 24.04 (x86_64), kernel 6.8.0-155-generic.
 
 #### CIS audit (UBUNTU24-CIS-Audit)
 
@@ -59,7 +59,7 @@ Ubuntu 24.04 (x86_64), kernel 6.8.0-151-generic.
 | audit | UBUNTU24-CIS-Audit 4eb9eb9e6d39 |
 | benchmark | CIS UBUNTU24 1.0.0 |
 | exceptions | exceptions.yml, as waivers: the gate also checks review dates and accepted findings |
-| goss checks | Count: 589, Failed: 8, Skipped: 1, Duration: 1.114s |
+| goss checks | Count: 589, Failed: 8, Skipped: 1, Duration: 1.960s |
 
 | Check | Severity | Outcome | Detail | Metrics |
 |---|---|---|---|---|
@@ -287,9 +287,9 @@ Ubuntu 24.04 (x86_64), kernel 6.8.0-151-generic.
 |---|---|
 | commit | 0fd24d0002d5 |
 | image | azdo-agent-ubuntu-24.04 |
-| run | https://github.com/libre-devops/packer-images/actions/runs/46521196171 |
+| run | https://github.com/libre-devops/packer-images/actions/runs/47659474549 |
 | target | qemu |
 
 ---
 
-Generated 2026-11-30T22:09:49Z by libre_devops.test_results_report. Outcomes: **Failed** and **Error** count against the verdict; Warning is a failure below the severity threshold; Waived is a failure a waiver accepts; Skipped did not run. The JSON report has every field.
+Generated 2026-12-06T14:37:31Z by libre_devops.test_results_report. Outcomes: **Failed** and **Error** count against the verdict; Warning is a failure below the severity threshold; Waived is a failure a waiver accepts; Skipped did not run. The JSON report has every field.
