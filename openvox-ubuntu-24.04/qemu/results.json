@@ -2,8 +2,8 @@
   "image": "openvox-ubuntu-24.04",
   "target": "qemu",
   "commit": "0fd24d0002d5",
-  "run": "https://github.com/libre-devops/packer-images/actions/runs/46521196307",
-  "measured": "2026-11-30T22:16:24Z",
+  "run": "https://github.com/libre-devops/packer-images/actions/runs/47688318318",
+  "measured": "2026-12-06T19:27:39Z",
   "content": "SCAP Security Guide 0.1.82",
   "scores": [
     {
