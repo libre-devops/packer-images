@@ -13,8 +13,8 @@ Pinned in [`image.yml`](./image.yml).
 | Input | Version | Pinned to |
 |---|---|---|
 | Installer ISO | `AlmaLinux-9.8-x86_64-minimal.iso` | SHA-256 `7762a4b45a662357...` |
-| Hardening role | [RHEL9-CIS](https://github.com/ansible-lockdown/RHEL9-CIS) `2.4.2` | commit `a3ee6a3bb780` |
-| Audit content | [RHEL9-CIS-Audit](https://github.com/ansible-lockdown/RHEL9-CIS-Audit) `benchmark_v2.0.0` | commit `82a1ab34d5e1` |
+| Hardening role | [RHEL9-CIS](https://github.com/ansible-lockdown/RHEL9-CIS) `2.5.0` | commit `10ec76701bf3` |
+| Audit content | [RHEL9-CIS-Audit](https://github.com/ansible-lockdown/RHEL9-CIS-Audit) `benchmark_v2.0.0` | commit `d9c0f2ce3be6` |
 
 CIS profile: `level1-server`.
 

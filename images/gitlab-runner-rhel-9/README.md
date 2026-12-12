@@ -12,7 +12,7 @@ Podman, with the docker command, comes from the base image. Its QEMU target buil
 
 ## Built from
 
-The finished [`rhel-9`](../rhel-9) image, so it keeps that image's hardening: RHEL9-CIS `2.4.2`, CIS profile `level1-server`, audited with RHEL9-CIS-Audit at commit `82a1ab34d5e1`. The build boots it as a new VM, patches it, adds the tools below and generalises it again. It does not harden it a second time: the test audits the result with the same gate, so a tool that weakens the hardening fails the build.
+The finished [`rhel-9`](../rhel-9) image, so it keeps that image's hardening: RHEL9-CIS `2.5.0`, CIS profile `level1-server`, audited with RHEL9-CIS-Audit at commit `d9c0f2ce3be6`. The build boots it as a new VM, patches it, adds the tools below and generalises it again. It does not harden it a second time: the test audits the result with the same gate, so a tool that weakens the hardening fails the build.
 
 ## Tools
 
