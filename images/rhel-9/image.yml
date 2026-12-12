@@ -50,8 +50,8 @@ hardening:
   role:
     repo: https://github.com/ansible-lockdown/RHEL9-CIS
     # renovate: datasource=github-tags depName=ansible-lockdown/RHEL9-CIS
-    version: 2.4.2
-    commit: a3ee6a3bb780964e4d33b946fcb1f340a5a281be
+    version: 2.5.0
+    commit: 10ec76701bf3d1c4a12a580ced0109ab03ec4aca
   # The matching goss audit content. It has no releases, only a branch per
   # benchmark version, and that branch runs ahead of the role: its head can
   # expect variables the released role does not pass. So it is pinned to the
