@@ -639,9 +639,9 @@ Ubuntu 24.04 (x86_64), kernel 6.8.0-155-generic.
 | content | SCAP Security Guide 0.1.82 |
 | gate | CIS Level 1 Server at least 85%, raw |
 | image | azdo-agent-ubuntu-24.04 |
-| run | https://github.com/libre-devops/packer-images/actions/runs/47659474549 |
+| run | https://github.com/libre-devops/packer-images/actions/runs/49155172888 |
 | target | qemu |
 
 ---
 
-Generated 2026-12-06T14:39:43Z by libre_devops.test_results_report. Outcomes: **Failed** and **Error** count against the verdict; Warning is a failure below the severity threshold; Waived is a failure a waiver accepts; Skipped did not run. The JSON report has every field.
+Generated 2026-12-13T20:01:33Z by libre_devops.test_results_report. Outcomes: **Failed** and **Error** count against the verdict; Warning is a failure below the severity threshold; Waived is a failure a waiver accepts; Skipped did not run. The JSON report has every field.
