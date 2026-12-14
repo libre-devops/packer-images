@@ -2,8 +2,8 @@
   "image": "openvox-rhel-9",
   "target": "qemu",
   "commit": "0fd24d0002d5",
-  "run": "https://github.com/libre-devops/packer-images/actions/runs/47693211101",
-  "measured": "2026-12-06T20:05:09Z",
+  "run": "https://github.com/libre-devops/packer-images/actions/runs/49202205439",
+  "measured": "2026-12-14T03:24:02Z",
   "content": "SCAP Security Guide 0.1.82",
   "scores": [
     {
