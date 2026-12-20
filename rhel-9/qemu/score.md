@@ -115,7 +115,7 @@ Failures and errors count against the verdict; warnings are failures below the c
 
 ### test-vm (rhel-9)
 
-AlmaLinux 9.9 (x86_64), kernel 5.14.0-741.34.1.el9_9.x86_64.
+AlmaLinux 9.9 (x86_64), kernel 5.14.0-741.37.2.el9_9.x86_64.
 
 #### CIS AlmaLinux OS 9 Benchmark for Level 1 - Server (OpenSCAP)
 
@@ -546,9 +546,9 @@ AlmaLinux 9.9 (x86_64), kernel 5.14.0-741.34.1.el9_9.x86_64.
 | content | SCAP Security Guide 0.1.82 |
 | gate | CIS Level 1 Server at least 85%, raw |
 | image | rhel-9 |
-| run | https://github.com/libre-devops/packer-images/actions/runs/49149390534 |
+| run | https://github.com/libre-devops/packer-images/actions/runs/50610204349 |
 | target | qemu |
 
 ---
 
-Generated 2026-12-13T19:09:30Z by libre_devops.test_results_report. Outcomes: **Failed** and **Error** count against the verdict; Warning is a failure below the severity threshold; Waived is a failure a waiver accepts; Skipped did not run. The JSON report has every field.
+Generated 2026-12-20T10:11:25Z by libre_devops.test_results_report. Outcomes: **Failed** and **Error** count against the verdict; Warning is a failure below the severity threshold; Waived is a failure a waiver accepts; Skipped did not run. The JSON report has every field.
