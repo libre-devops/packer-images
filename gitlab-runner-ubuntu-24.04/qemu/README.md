@@ -1,6 +1,6 @@
 # gitlab-runner-ubuntu-24.04 (qemu)
 
-The latest results from this image's pipeline on `main`, which CI publishes after each run. Measured on 14 December 2026, 00:42 UTC, from commit [`0fd24d0002d5`](https://github.com/libre-devops/packer-images/commit/0fd24d0002d5) in [this run](https://github.com/libre-devops/packer-images/actions/runs/49184603913), whose artifact keeps the HTML pages, JSON and JUnit for 90 days.
+The latest results from this image's pipeline on `main`, which CI publishes after each run. Measured on 20 December 2026, 15:28 UTC, from commit [`0fd24d0002d5`](https://github.com/libre-devops/packer-images/commit/0fd24d0002d5) in [this run](https://github.com/libre-devops/packer-images/actions/runs/50640724800), whose artifact keeps the HTML pages, JSON and JUnit for 90 days.
 
 | Result | Outcome |
 |---|---|
