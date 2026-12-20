@@ -639,9 +639,9 @@ Ubuntu 24.04 (x86_64), kernel 6.8.0-155-generic.
 | content | SCAP Security Guide 0.1.82 |
 | gate | CIS Level 1 Server at least 85%, raw |
 | image | gh-runner-ubuntu-24.04 |
-| run | https://github.com/libre-devops/packer-images/actions/runs/49173233133 |
+| run | https://github.com/libre-devops/packer-images/actions/runs/50628424011 |
 | target | qemu |
 
 ---
 
-Generated 2026-12-13T23:00:39Z by libre_devops.test_results_report. Outcomes: **Failed** and **Error** count against the verdict; Warning is a failure below the severity threshold; Waived is a failure a waiver accepts; Skipped did not run. The JSON report has every field.
+Generated 2026-12-20T13:30:40Z by libre_devops.test_results_report. Outcomes: **Failed** and **Error** count against the verdict; Warning is a failure below the severity threshold; Waived is a failure a waiver accepts; Skipped did not run. The JSON report has every field.
