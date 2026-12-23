@@ -41,6 +41,7 @@ Notable changes to these images and their build. The format follows [Keep a Chan
 - A CI/CD diagram: in Mermaid in the README, and with icons in the Libre DevOps style in `docs/diagrams/cicd.drawio`.
 - Molecule, with molecule-plugins for its podman driver, in every CI image, installed into Ansible's environment so it runs that ansible-core and its collections. A python tool's `with` adds pinned packages to its environment, locked together.
 - The Pins workflow: on Renovate's pull requests it runs `just repin`, which pins each new tool version's SHA-256 or Python lock and each new role's audit content, commits that to the branch as one commit GitHub signs, starts the checks on it, and deletes the runs GitHub holds for approval for that commit. The repository allows only squash merges.
+- The README links to [vagrant-boxes](https://github.com/libre-devops/vagrant-boxes), which packs the golden images for Hyper-V and libvirt.
 
 ### Changed
 

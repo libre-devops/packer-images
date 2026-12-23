@@ -184,6 +184,8 @@ A VM built from an image is a first boot for cloud-init, so give it a NoCloud se
 | AIDE makes its database on the VM's first boot, after cloud-init, at idle priority. It takes a few minutes. | The image's database describes the build VM, so AIDE would report every change deployment made. |
 | There is no swap. | Add it at deployment if the workload needs it. |
 
+To try an image on your own machine, use [vagrant-boxes](https://github.com/libre-devops/vagrant-boxes): it builds the golden images from a commit of this repository, adds only what Vagrant needs, and packs them for Hyper-V and libvirt.
+
 ## Adopting these images
 
 They are built to be taken up by others: fork the repository, change a few settings, and build
