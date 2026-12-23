@@ -1,10 +1,13 @@
 # {{ ansible_managed }}
 #
 # The image's AIDE database describes the build VM. On a VM's first boot, once
-# cloud-init has configured it, this makes one that describes that VM.
+# cloud-init has configured it, this makes one that describes that VM. It
+# removes the old database before it starts, so if a restart interrupts it, it
+# runs again at the next boot.
 [Unit]
 Description=Initialise the AIDE database for this VM
-ConditionFirstBoot=yes
+ConditionFirstBoot=|yes
+ConditionPathExists=|!{{ generalise_aide_database[ansible_facts['os_family']] }}
 After=cloud-final.service
 
 [Service]
@@ -12,6 +15,9 @@ Type=oneshot
 RemainAfterExit=yes
 Nice=19
 IOSchedulingClass=idle
+# Ubuntu's AIDE ignores SIGTERM, so a restart would wait for it for up to 90 seconds.
+KillSignal=SIGKILL
+ExecStartPre=/usr/bin/rm -f {{ generalise_aide_database[ansible_facts['os_family']] }}
 {% for command in generalise_aide_init[ansible_facts['os_family']] %}
 ExecStart={{ command }}
 {% endfor %}

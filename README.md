@@ -181,7 +181,7 @@ A VM built from an image is a first boot for cloud-init, so give it a NoCloud se
 | On `ubuntu-24.04`, outbound traffic is denied except DNS, HTTP, HTTPS and NTP, and inbound except SSH. On `rhel-9`, firewalld's default zone allows SSH and DHCPv6 replies only. | The CIS firewall controls, with each role's defaults. Open more with `ufw` or `firewall-cmd` at deployment. |
 | `/tmp`, `/var/tmp`, `/var/log` and `/var/log/audit` are `noexec`, and each of those plus `/home` and `/var` is its own LVM volume. | CIS 1.1.2. The volume group has free space: grow a volume with `lvextend --resizefs`. |
 | Only the filesystem modules the image needs can load: see each image's README. Containers need `overlay`, for example. | CIS asks for unused filesystem modules to be blocked. To allow one, remove its lines from `/etc/modprobe.d/image-unused-filesystems.conf`, or build an image on this one that keeps it, with its own exception. |
-| AIDE makes its database on the VM's first boot, after cloud-init, at idle priority. It takes a few minutes. | The image's database describes the build VM, so AIDE would report every change deployment made. |
+| AIDE makes its database on the VM's first boot, after cloud-init, at idle priority. It takes a few minutes, and starts again at the next boot if you restart before it is done. | The image's database describes the build VM, so AIDE would report every change deployment made. |
 | There is no swap. | Add it at deployment if the workload needs it. |
 
 To try an image on your own machine, use [vagrant-boxes](https://github.com/libre-devops/vagrant-boxes): it builds the golden images from a commit of this repository, adds only what Vagrant needs, and packs them for Hyper-V and libvirt.

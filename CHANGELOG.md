@@ -55,3 +55,8 @@ Notable changes to these images and their build. The format follows [Keep a Chan
 - CIS controls that stop the images running containers are not applied, and are listed in the README: `ubuntu-24.04` does not apply 1.3.1.3, which moves every AppArmor profile into complain mode, in which no container runs (EX-018). Package tools install without recommends on Debian.
 - The finalise script removes the sudo rule cloud-init writes for the build account, and the test checks no sudo rule names it.
 - `ubuntu-24.04` allows SSH out as well as DNS, HTTP, HTTPS and NTP, so git and Ansible work over SSH, and the agent image's test checks it reaches github.com on port 22.
+
+### Fixed
+
+- A restart in a VM's first minutes no longer leaves the build VM's AIDE database in place for good, and on Ubuntu no longer waits for AIDE to finish. The first boot unit stops at once and runs again at the next boot. The test checks both.
+- A new Ubuntu VM's first Ansible `apt` task with a `cache_valid_time` refreshes the package lists. The image's emptied lists kept the date of the build, so a VM made within that time found no packages.

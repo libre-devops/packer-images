@@ -32,6 +32,13 @@ find /var/log -type f \( -name '*.gz' -o -name '*.[0-9]' -o -name '*.old' \) -de
 find /var/log -type f -exec truncate -s 0 {} +
 rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/* /root/.bash_history /root/.ansible
 
+# Ansible's apt module judges the package lists by these dates, not by what is there. Left as they
+# are, a new VM's first task with a cache_valid_time finds no packages, and does not refresh.
+if [ -d /var/lib/apt/lists ]; then
+	rm -f /var/lib/apt/periodic/update-success-stamp
+	touch -d @0 /var/lib/apt/lists
+fi
+
 # dnf's cache, except the keys dnf imported for a repository that checks its metadata's signature
 # (repo_gpgcheck, such as Microsoft's from mde-linux): dnf keeps them in the repository's cache
 # directory, as pubring, and without them every dnf command on a VM from the image asks to import
