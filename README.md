@@ -11,6 +11,6 @@ The latest results of each image's pipeline on `main`, which CI commits here wit
 | [gitlab-runner-rhel-9](gitlab-runner-rhel-9/qemu) | qemu | 89.7% | 73.6% | Passed |  | 24 December 2026 | [`207185b96644`](https://github.com/libre-devops/packer-images/commit/207185b96644) |
 | [gitlab-runner-ubuntu-24.04](gitlab-runner-ubuntu-24.04/qemu) | qemu | 88.7% | 85.5% | Passed |  | 24 December 2026 | [`207185b96644`](https://github.com/libre-devops/packer-images/commit/207185b96644) |
 | [openvox-rhel-9](openvox-rhel-9/qemu) | qemu | 89.7% | 73.6% | Passed | Failed | 24 December 2026 | [`207185b96644`](https://github.com/libre-devops/packer-images/commit/207185b96644) |
-| [openvox-ubuntu-24.04](openvox-ubuntu-24.04/qemu) | qemu | 88.7% | 85.5% | Passed | Passed | 20 December 2026 | [`0fd24d0002d5`](https://github.com/libre-devops/packer-images/commit/0fd24d0002d5) |
+| [openvox-ubuntu-24.04](openvox-ubuntu-24.04/qemu) | qemu | 88.7% | 85.5% | Passed | Passed | 24 December 2026 | [`207185b96644`](https://github.com/libre-devops/packer-images/commit/207185b96644) |
 | [rhel-9](rhel-9/qemu) | qemu | 90.0% | 73.8% | Passed |  | 24 December 2026 | [`207185b96644`](https://github.com/libre-devops/packer-images/commit/207185b96644) |
 | [ubuntu-24.04](ubuntu-24.04/qemu) | qemu | 88.7% | 85.5% | Passed |  | 24 December 2026 | [`207185b96644`](https://github.com/libre-devops/packer-images/commit/207185b96644) |
