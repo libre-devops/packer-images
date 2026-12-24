@@ -63,7 +63,7 @@ These failed, but a waiver accepts them, so they do not count against the verdic
 
 ### test-vm (openvox-rhel-9)
 
-AlmaLinux 9.9 (x86_64), kernel 5.14.0-741.37.2.el9_9.x86_64.
+AlmaLinux 9.9 (x86_64), kernel 5.14.0-741.38.1.el9_9.x86_64.
 
 #### CIS audit (RHEL9-CIS-Audit)
 
@@ -72,7 +72,7 @@ AlmaLinux 9.9 (x86_64), kernel 5.14.0-741.37.2.el9_9.x86_64.
 | audit | RHEL9-CIS-Audit 82a1ab34d5e1 |
 | benchmark | CIS RHEL9 2.0.0 |
 | exceptions | exceptions.yml, as waivers: the gate also checks review dates and accepted findings |
-| goss checks | Count: 620, Failed: 11, Skipped: 3, Duration: 33.107s |
+| goss checks | Count: 620, Failed: 11, Skipped: 3, Duration: 41.579s |
 
 | Check | Severity | Outcome | Detail | Metrics |
 |---|---|---|---|---|
@@ -314,11 +314,11 @@ AlmaLinux 9.9 (x86_64), kernel 5.14.0-741.37.2.el9_9.x86_64.
 
 | Property | Value |
 |---|---|
-| commit | 0fd24d0002d5 |
+| commit | 207185b96644 |
 | image | openvox-rhel-9 |
-| run | https://github.com/libre-devops/packer-images/actions/runs/50651118560 |
+| run | https://github.com/libre-devops/packer-images/actions/runs/51482115692 |
 | target | qemu |
 
 ---
 
-Generated 2026-12-20T17:05:53Z by libre_devops.test_results_report. Outcomes: **Failed** and **Error** count against the verdict; Warning is a failure below the severity threshold; Waived is a failure a waiver accepts; Skipped did not run. The JSON report has every field.
+Generated 2026-12-24T01:48:26Z by libre_devops.test_results_report. Outcomes: **Failed** and **Error** count against the verdict; Warning is a failure below the severity threshold; Waived is a failure a waiver accepts; Skipped did not run. The JSON report has every field.

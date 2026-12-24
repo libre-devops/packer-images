@@ -1,6 +1,6 @@
 # openvox-rhel-9 (qemu)
 
-The latest results from this image's pipeline on `main`, which CI publishes after each run. Measured on 20 December 2026, 17:06 UTC, from commit [`0fd24d0002d5`](https://github.com/libre-devops/packer-images/commit/0fd24d0002d5) in [this run](https://github.com/libre-devops/packer-images/actions/runs/50651118560), whose artifact keeps the HTML pages, JSON and JUnit for 90 days.
+The latest results from this image's pipeline on `main`, which CI publishes after each run. Measured on 24 December 2026, 01:49 UTC, from commit [`207185b96644`](https://github.com/libre-devops/packer-images/commit/207185b96644) in [this run](https://github.com/libre-devops/packer-images/actions/runs/51482115692), whose artifact keeps the HTML pages, JSON and JUnit for 90 days.
 
 | Result | Outcome |
 |---|---|
