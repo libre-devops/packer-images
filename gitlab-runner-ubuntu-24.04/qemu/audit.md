@@ -50,7 +50,7 @@ These failed, but a waiver accepts them, so they do not count against the verdic
 
 ### test-vm (gitlab-runner-ubuntu-24.04)
 
-Ubuntu 24.04 (x86_64), kernel 6.8.0-155-generic.
+Ubuntu 24.04 (x86_64), kernel 6.8.0-163-generic.
 
 #### CIS audit (UBUNTU24-CIS-Audit)
 
@@ -59,7 +59,7 @@ Ubuntu 24.04 (x86_64), kernel 6.8.0-155-generic.
 | audit | UBUNTU24-CIS-Audit 4eb9eb9e6d39 |
 | benchmark | CIS UBUNTU24 1.0.0 |
 | exceptions | exceptions.yml, as waivers: the gate also checks review dates and accepted findings |
-| goss checks | Count: 589, Failed: 8, Skipped: 1, Duration: 2.055s |
+| goss checks | Count: 589, Failed: 8, Skipped: 1, Duration: 2.109s |
 
 | Check | Severity | Outcome | Detail | Metrics |
 |---|---|---|---|---|
@@ -285,11 +285,11 @@ Ubuntu 24.04 (x86_64), kernel 6.8.0-155-generic.
 
 | Property | Value |
 |---|---|
-| commit | 0fd24d0002d5 |
+| commit | 207185b96644 |
 | image | gitlab-runner-ubuntu-24.04 |
-| run | https://github.com/libre-devops/packer-images/actions/runs/50640724800 |
+| run | https://github.com/libre-devops/packer-images/actions/runs/51482115712 |
 | target | qemu |
 
 ---
 
-Generated 2026-12-20T15:26:09Z by libre_devops.test_results_report. Outcomes: **Failed** and **Error** count against the verdict; Warning is a failure below the severity threshold; Waived is a failure a waiver accepts; Skipped did not run. The JSON report has every field.
+Generated 2026-12-24T01:50:40Z by libre_devops.test_results_report. Outcomes: **Failed** and **Error** count against the verdict; Warning is a failure below the severity threshold; Waived is a failure a waiver accepts; Skipped did not run. The JSON report has every field.

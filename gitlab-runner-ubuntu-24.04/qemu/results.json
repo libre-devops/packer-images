@@ -1,9 +1,9 @@
 {
   "image": "gitlab-runner-ubuntu-24.04",
   "target": "qemu",
-  "commit": "0fd24d0002d5",
-  "run": "https://github.com/libre-devops/packer-images/actions/runs/50640724800",
-  "measured": "2026-12-20T15:28:20Z",
+  "commit": "207185b96644",
+  "run": "https://github.com/libre-devops/packer-images/actions/runs/51482115712",
+  "measured": "2026-12-24T01:52:42Z",
   "content": "SCAP Security Guide 0.1.82",
   "scores": [
     {
