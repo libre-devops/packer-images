@@ -83,7 +83,7 @@ Failures and errors count against the verdict; warnings are failures below the c
 
 ### test-vm (azdo-agent-ubuntu-24.04)
 
-Ubuntu 24.04 (x86_64), kernel 6.8.0-155-generic.
+Ubuntu 24.04 (x86_64), kernel 6.8.0-163-generic.
 
 #### CIS Ubuntu Linux 24.04 LTS Benchmark for Level 1 - Server (OpenSCAP)
 
@@ -635,13 +635,13 @@ Ubuntu 24.04 (x86_64), kernel 6.8.0-155-generic.
 
 | Property | Value |
 |---|---|
-| commit | 0fd24d0002d5 |
+| commit | 207185b96644 |
 | content | SCAP Security Guide 0.1.82 |
 | gate | CIS Level 1 Server at least 85%, raw |
 | image | azdo-agent-ubuntu-24.04 |
-| run | https://github.com/libre-devops/packer-images/actions/runs/50614215781 |
+| run | https://github.com/libre-devops/packer-images/actions/runs/51482115790 |
 | target | qemu |
 
 ---
 
-Generated 2026-12-20T10:55:28Z by libre_devops.test_results_report. Outcomes: **Failed** and **Error** count against the verdict; Warning is a failure below the severity threshold; Waived is a failure a waiver accepts; Skipped did not run. The JSON report has every field.
+Generated 2026-12-24T01:56:15Z by libre_devops.test_results_report. Outcomes: **Failed** and **Error** count against the verdict; Warning is a failure below the severity threshold; Waived is a failure a waiver accepts; Skipped did not run. The JSON report has every field.
