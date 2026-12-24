@@ -91,6 +91,9 @@
           RedHat:
             - /usr/sbin/aide --init
             - /usr/bin/mv -f /var/lib/aide/aide.db.new.gz /var/lib/aide/aide.db.gz
+        generalise_aide_database:
+          Debian: /var/lib/aide/aide.db
+          RedHat: /var/lib/aide/aide.db.gz
       block:
         # Look for the program the unit runs first, not for aide itself, which
         # is /usr/bin/aide on Debian and /usr/sbin/aide on Red Hat.

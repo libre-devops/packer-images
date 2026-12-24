@@ -21,6 +21,9 @@
         - /root/anaconda-ks.cfg
         - /root/original-ks.cfg
         - /var/log/anaconda
+    verify_aide_database:
+      Debian: /var/lib/aide/aide.db
+      RedHat: /var/lib/aide/aide.db.gz
   tasks:
     - name: Wait for cloud-init to finish the first boot
       ansible.builtin.command: cloud-init status --wait --long
@@ -106,8 +109,78 @@
         fail_msg: "Last password change after today: {{ verify_future_password_changes.stdout_lines }}"
         quiet: true
 
-    # The first boot unit runs after cloud-init, at idle priority, so it can
-    # still be working. The audit checks the database it writes.
+    # Ansible's apt module goes by these dates. One from the build passes for fresh, so a task with
+    # a cache_valid_time finds no packages. One since this VM started is a refresh of its own.
+    - name: Look at the dates of the package lists
+      when: ansible_facts['os_family'] == 'Debian'
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      register: verify_apt_dates
+      loop: [/var/lib/apt/lists, /var/lib/apt/periodic/update-success-stamp]
+
+    - name: Check the image does not pass its emptied lists off as fresh
+      when: ansible_facts['os_family'] == 'Debian'
+      ansible.builtin.assert:
+        that: item.stat.mtime | default(0) == 0 or item.stat.mtime > verify_boot_time | int
+        fail_msg: "{{ item.item }} has a date from the build, so Ansible would not refresh the package lists."
+        quiet: true
+      loop: "{{ verify_apt_dates.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+      vars:
+        verify_boot_time: "{{ ansible_facts['date_time']['epoch'] | int - ansible_facts['uptime_seconds'] | int }}"
+
+    # A restart in a VM's first minutes stops the first boot unit part way. It must stop at once
+    # and leave no database, since that is what makes it run at the next boot. systemd's own first
+    # boot is over once startup is, so this removes the database for the unit to start again.
+    - name: Stop AIDE's first boot unit
+      ansible.builtin.systemd_service:
+        name: aide-first-boot.service
+        state: stopped
+
+    - name: Remove its database
+      ansible.builtin.file:
+        path: "{{ verify_aide_database[ansible_facts['os_family']] }}"
+        state: absent
+
+    - name: Start the unit, as the next boot would
+      ansible.builtin.systemd_service:
+        name: aide-first-boot.service
+        state: started
+        no_block: true
+
+    - name: Wait until AIDE is working
+      ansible.builtin.systemd_service:
+        name: aide-first-boot.service
+      register: verify_aide_working
+      until: verify_aide_working.status.SubState == 'start'
+      retries: 20
+      delay: 1
+
+    # The module has no time limit.
+    - name: Stop it within 10 seconds, as a restart does  # noqa: command-instead-of-module
+      ansible.builtin.command: timeout 10 systemctl stop aide-first-boot.service
+      changed_when: true
+
+    - name: Look for a database
+      ansible.builtin.stat:
+        path: "{{ verify_aide_database[ansible_facts['os_family']] }}"
+      register: verify_aide_left
+
+    - name: Check it would run again at the next boot
+      ansible.builtin.assert:
+        that: not verify_aide_left.stat.exists
+        fail_msg: AIDE's first boot unit left a database when it was stopped, so it would not run again.
+        quiet: true
+
+    - name: Start it again
+      ansible.builtin.systemd_service:
+        name: aide-first-boot.service
+        state: started
+        no_block: true
+
+    # It runs at idle priority, so it can take a while. The audit checks the
+    # database it writes.
     - name: Wait for AIDE to make this VM's database
       ansible.builtin.systemd_service:
         name: aide-first-boot.service
@@ -117,7 +190,7 @@
       retries: 90
       delay: 10
 
-    - name: Check AIDE made it on first boot
+    - name: Check AIDE made it
       ansible.builtin.assert:
         that:
           - verify_aide.status.ActiveState == 'active'
