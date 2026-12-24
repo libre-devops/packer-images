@@ -1,9 +1,9 @@
 {
   "image": "ubuntu-24.04",
   "target": "qemu",
-  "commit": "0fd24d0002d5",
-  "run": "https://github.com/libre-devops/packer-images/actions/runs/50605724437",
-  "measured": "2026-12-20T09:22:59Z",
+  "commit": "207185b96644",
+  "run": "https://github.com/libre-devops/packer-images/actions/runs/51482115598",
+  "measured": "2026-12-24T01:47:21Z",
   "content": "SCAP Security Guide 0.1.82",
   "scores": [
     {
