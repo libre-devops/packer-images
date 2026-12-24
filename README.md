@@ -7,7 +7,7 @@ The latest results of each image's pipeline on `main`, which CI commits here wit
 | [azdo-agent-rhel-9](azdo-agent-rhel-9/qemu) | qemu | 89.7% | 73.6% | Passed |  | 24 December 2026 | [`207185b96644`](https://github.com/libre-devops/packer-images/commit/207185b96644) |
 | [azdo-agent-ubuntu-24.04](azdo-agent-ubuntu-24.04/qemu) | qemu | 88.7% | 85.5% | Passed |  | 20 December 2026 | [`0fd24d0002d5`](https://github.com/libre-devops/packer-images/commit/0fd24d0002d5) |
 | [gh-runner-rhel-9](gh-runner-rhel-9/qemu) | qemu | 89.7% | 73.6% | Passed |  | 20 December 2026 | [`0fd24d0002d5`](https://github.com/libre-devops/packer-images/commit/0fd24d0002d5) |
-| [gh-runner-ubuntu-24.04](gh-runner-ubuntu-24.04/qemu) | qemu | 88.7% | 85.5% | Passed |  | 20 December 2026 | [`0fd24d0002d5`](https://github.com/libre-devops/packer-images/commit/0fd24d0002d5) |
+| [gh-runner-ubuntu-24.04](gh-runner-ubuntu-24.04/qemu) | qemu | 88.7% | 85.5% | Passed |  | 24 December 2026 | [`207185b96644`](https://github.com/libre-devops/packer-images/commit/207185b96644) |
 | [gitlab-runner-rhel-9](gitlab-runner-rhel-9/qemu) | qemu | 89.7% | 73.6% | Passed |  | 20 December 2026 | [`0fd24d0002d5`](https://github.com/libre-devops/packer-images/commit/0fd24d0002d5) |
 | [gitlab-runner-ubuntu-24.04](gitlab-runner-ubuntu-24.04/qemu) | qemu | 88.7% | 85.5% | Passed |  | 20 December 2026 | [`0fd24d0002d5`](https://github.com/libre-devops/packer-images/commit/0fd24d0002d5) |
 | [openvox-rhel-9](openvox-rhel-9/qemu) | qemu | 89.7% | 73.6% | Passed | Failed | 20 December 2026 | [`0fd24d0002d5`](https://github.com/libre-devops/packer-images/commit/0fd24d0002d5) |
